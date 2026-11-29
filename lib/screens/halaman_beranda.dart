@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'halaman_editor_catatan.dart';
 
 class HalamanBerandaScreen extends StatefulWidget {
   const HalamanBerandaScreen({super.key});
@@ -482,21 +483,14 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             ),
             child: IconButton(
               icon: const Icon(Icons.add, color: Color(0xFFF3EFEA), size: 26),
-              onPressed: () {
-                setState(() {
-                  _notes.insert(
-                    0,
-                    NoteItem(
-                      title: 'New note',
-                      content: 'Start writing your private note here...',
-                      tags: ['Draft'],
-                      timeAgo: 'Just now',
-                      dotColor: const Color(0xFFC9A882),
-                      isPinned: false,
+                 onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const HalamanEditorScreen(),
                     ),
                   );
-                });
-              },
+                },
             ),
           ),
         ],
