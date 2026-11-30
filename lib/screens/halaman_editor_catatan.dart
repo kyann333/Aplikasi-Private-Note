@@ -6,13 +6,14 @@ class HalamanEditorScreen extends StatefulWidget {
   final String initialTitle;
   final String initialContent;
   final String initialFolder;
+  final bool isEditing;
 
   const HalamanEditorScreen({
     super.key,
     this.initialTitle = '',
-    this.initialContent =
-        '',
+    this.initialContent ='',
     this.initialFolder = 'Private',
+    this.isEditing = false,
   });
 
   @override
@@ -51,9 +52,8 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
 
   Future<void> _loadDraft() async {
     // Hanya muat draf kalau editor dibuka kosong (catatan baru)
-    if (widget.initialTitle.isNotEmpty || widget.initialContent.isNotEmpty) {
-      return;
-    }
+        if (widget.isEditing) return;
+
     final prefs = await SharedPreferences.getInstance();
     final title = prefs.getString(_kDraftTitle) ?? '';
     final content = prefs.getString(_kDraftContent) ?? '';
@@ -67,14 +67,17 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
     });
   }
 
-  Future<void> _saveDraft() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kDraftTitle, _titleController.text);
-    await prefs.setString(_kDraftContent, _contentController.text);
-    await prefs.setString(_kDraftFolder, _selectedFolder);
+    Future<void> _saveDraft() async {
+    if (!widget.isEditing) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kDraftTitle, _titleController.text);
+      await prefs.setString(_kDraftContent, _contentController.text);
+      await prefs.setString(_kDraftFolder, _selectedFolder);
+    }
     if (!mounted) return;
     setState(() => _isSaved = true);
   }
+  
   Future<void> _clearDraft() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.remove(_kDraftTitle);
@@ -120,7 +123,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                         _debounce?.cancel();
                         final title = _titleController.text.trim();
                         final content = _contentController.text.trim();
-                        await _clearDraft();
+                        if (!widget.isEditing) await _clearDraft();
                         if (!context.mounted) return;
                         if (title.isEmpty && content.isEmpty) {
                           Navigator.pop(context);

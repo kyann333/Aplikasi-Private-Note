@@ -1,5 +1,7 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
+
 import 'halaman_editor_catatan.dart';
 
 class HalamanBerandaScreen extends StatefulWidget {
@@ -16,8 +18,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   final List<NoteItem> _notes = [
     NoteItem(
       title: 'judul note 1',
-      content:
-          'deskripsi note 1',
+      content: 'deskripsi note 1',
       tags: ['Research', 'Pinned'],
       timeAgo: '15d',
       dotColor: const Color(0xFFC9A882),
@@ -25,8 +26,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     ),
     NoteItem(
       title: 'judul note 2',
-      content:
-          'deskripsi note 2',
+      content: 'deskripsi note 2',
       tags: ['Draft'],
       timeAgo: '10d',
       dotColor: const Color(0xFFC9A882),
@@ -34,14 +34,40 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     ),
     NoteItem(
       title: 'judul note 3',
-      content:
-          'deskripsi note 3',
+      content: 'deskripsi note 3',
       tags: ['Architecture'],
       timeAgo: '7d',
       dotColor: const Color(0xFFC9A882),
       isPinned: false,
     ),
   ];
+
+  Future<void> _openNote(NoteItem note) async {
+    final result = await Navigator.push<Map<String, String>>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => HalamanEditorScreen(
+          isEditing: true,
+          initialTitle: note.title,
+          initialContent: note.content,
+          initialFolder: note.tags.isNotEmpty ? note.tags.first : 'Private',
+        ),
+      ),
+    );
+    if (result == null) return;
+    final index = _notes.indexOf(note);
+    if (index == -1) return;
+    setState(() {
+      _notes[index] = NoteItem(
+        title: result['title']!,
+        content: result['content']!,
+        tags: [result['folder']!, ...note.tags.skip(1)],
+        timeAgo: 'Just now',
+        dotColor: note.dotColor,
+        isPinned: note.isPinned,
+      );
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -77,7 +103,8 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF141210).withValues(alpha: 0.92),
+                          color: const Color(0xFF141210)
+                              .withValues(alpha: 0.92),
                           borderRadius: BorderRadius.circular(36),
                           border: Border.all(
                             color: Colors.white.withValues(alpha: 0.08),
@@ -94,7 +121,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                 });
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Tombol ke-${index + 1} ditekan'),
+                                    content: Text(
+                                      'Tombol ke-${index + 1} ditekan',
+                                    ),
                                     duration: const Duration(milliseconds: 700),
                                   ),
                                 );
@@ -107,7 +136,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                   shape: BoxShape.circle,
                                   color: isSelected
                                       ? const Color(0xFFC9A882)
-                                          .withValues(alpha: 0.25)
+                                            .withValues(alpha: 0.25)
                                       : const Color(0xFF23201D),
                                 ),
                                 child: Icon(
@@ -125,8 +154,6 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
                       const SizedBox(height: 16),
 
-                      
-                      
                       const SizedBox(height: 28),
 
                       // 2. Library & View Mode Toggle
@@ -171,7 +198,8 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                             child: Row(
                               children: [
                                 GestureDetector(
-                                  onTap: () => setState(() => isListView = true),
+                                  onTap: () =>
+                                      setState(() => isListView = true),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 180),
                                     width: 44,
@@ -187,12 +215,15 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       size: 18,
                                       color: isListView
                                           ? const Color(0xFF14110E)
-                                          : Colors.white.withValues(alpha: 0.75),
+                                          : Colors.white.withValues(
+                                              alpha: 0.75,
+                                            ),
                                     ),
                                   ),
                                 ),
                                 GestureDetector(
-                                  onTap: () => setState(() => isListView = false),
+                                  onTap: () =>
+                                      setState(() => isListView = false),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 180),
                                     width: 44,
@@ -208,7 +239,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       size: 18,
                                       color: !isListView
                                           ? const Color(0xFF14110E)
-                                          : Colors.white.withValues(alpha: 0.75),
+                                          : Colors.white.withValues(
+                                              alpha: 0.75,
+                                            ),
                                     ),
                                   ),
                                 ),
@@ -224,136 +257,151 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                       if (isListView)
                         Column(
                           children: _notes.map((note) {
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 14),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(20),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF151311)
-                                      .withValues(alpha: 0.95),
-                                  borderRadius: BorderRadius.circular(24),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.07),
+                            return GestureDetector(
+                              onTap: () => _openNote(note),
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 14),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(20),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF151311)
+                                        .withValues(alpha: 0.95),
+                                    borderRadius: BorderRadius.circular(24),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.07,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Container(
-                                          width: 10,
-                                          height: 10,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: note.dotColor,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            note.title,
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w600,
-                                              color: Color(0xFFF3EFEA),
-                                            ),
-                                          ),
-                                        ),
-                                        if (note.isPinned) ...[
-                                          Transform.rotate(
-                                            angle: 0.55,
-                                            child: Icon(
-                                              Icons.push_pin,
-                                              size: 17,
-                                              color: Colors.white
-                                                  .withValues(alpha: 0.65),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Container(
+                                            width: 10,
+                                            height: 10,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: note.dotColor,
                                             ),
                                           ),
                                           const SizedBox(width: 12),
-                                        ],
-                                        Icon(
-                                          Icons.more_vert,
-                                          size: 20,
-                                          color:
-                                              Colors.white.withValues(alpha: 0.7),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      note.content,
-                                      style: TextStyle(
-                                        fontSize: 15.5,
-                                        height: 1.45,
-                                        color:
-                                            Colors.white.withValues(alpha: 0.78),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 18),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: note.tags.map((tag) {
-                                        final isFolderTag = tag == 'Research';
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 6,
+                                          Expanded(
+                                            child: Text(
+                                              note.title,
+                                              style: const TextStyle(
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.w600,
+                                                color: Color(0xFFF3EFEA),
+                                              ),
+                                            ),
                                           ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF26221E),
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (isFolderTag) ...[
-                                                Icon(
-                                                  Icons.folder_outlined,
-                                                  size: 14,
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.75),
-                                                ),
-                                                const SizedBox(width: 6),
-                                              ],
-                                              Text(
-                                                tag,
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w500,
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.85),
+                                          if (note.isPinned) ...[
+                                            Transform.rotate(
+                                              angle: 0.55,
+                                              child: Icon(
+                                                Icons.push_pin,
+                                                size: 17,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.65,
                                                 ),
                                               ),
-                                            ],
+                                            ),
+                                            const SizedBox(width: 12),
+                                          ],
+                                          Icon(
+                                            Icons.more_vert,
+                                            size: 20,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.7,
+                                            ),
                                           ),
-                                        );
-                                      }).toList(),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Row(
-                                      children: [
-                                        Icon(
-                                          Icons.access_time,
-                                          size: 14,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.5),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          note.timeAgo,
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            color: Colors.white
-                                                .withValues(alpha: 0.55),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Text(
+                                        note.content,
+                                        style: TextStyle(
+                                          fontSize: 15.5,
+                                          height: 1.45,
+                                          color: Colors.white.withValues(
+                                            alpha: 0.78,
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                  ],
+                                      ),
+                                      const SizedBox(height: 18),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: note.tags.map((tag) {
+                                          final isFolderTag = tag == 'Research';
+                                          return Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 6,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF26221E),
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (isFolderTag) ...[
+                                                  Icon(
+                                                    Icons.folder_outlined,
+                                                    size: 14,
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.75,
+                                                        ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                ],
+                                                Text(
+                                                  tag,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w500,
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.85,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        }).toList(),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.access_time,
+                                            size: 14,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.5,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            note.timeAgo,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.55,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );
@@ -366,11 +414,11 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                           itemCount: _notes.length,
                           gridDelegate:
                               const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            childAspectRatio: 0.8,
-                          ),
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                childAspectRatio: 0.8,
+                              ),
                           itemBuilder: (context, index) {
                             final note = _notes[index];
                             return Container(
@@ -420,8 +468,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       style: TextStyle(
                                         fontSize: 13.5,
                                         height: 1.4,
-                                        color: Colors.white
-                                            .withValues(alpha: 0.75),
+                                        color: Colors.white.withValues(
+                                          alpha: 0.75,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -430,8 +479,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                     note.timeAgo,
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color:
-                                          Colors.white.withValues(alpha: 0.5),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.5,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -483,28 +533,28 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             ),
             child: IconButton(
               icon: const Icon(Icons.add, color: Color(0xFFF3EFEA), size: 26),
-                     onPressed: () async {
-                    final result = await Navigator.push<Map<String, String>>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const HalamanEditorScreen(),
-                      ),
-                    );
-                    if (result == null) return;
-                    setState(() {
-                      _notes.insert(
-                        0,
-                        NoteItem(
-                          title: result['title']!,
-                          content: result['content']!,
-                          tags: [result['folder']!],
-                          timeAgo: 'Just now',
-                          dotColor: const Color(0xFFC9A882),
-                          isPinned: false,
-                        ),
-                      );
-                    });
-                  },
+              onPressed: () async {
+                final result = await Navigator.push<Map<String, String>>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const HalamanEditorScreen(),
+                  ),
+                );
+                if (result == null) return;
+                setState(() {
+                  _notes.insert(
+                    0,
+                    NoteItem(
+                      title: result['title']!,
+                      content: result['content']!,
+                      tags: [result['folder']!],
+                      timeAgo: 'Just now',
+                      dotColor: const Color(0xFFC9A882),
+                      isPinned: false,
+                    ),
+                  );
+                });
+              },
             ),
           ),
         ],
@@ -542,8 +592,9 @@ class _StarDustPainter extends CustomPainter {
       final dy = random.nextDouble() * size.height;
       final radius = random.nextDouble() * 1.4 + 0.4;
       final paint = Paint()
-        ..color =
-            Colors.white.withValues(alpha: random.nextDouble() * 0.35 + 0.08);
+        ..color = Colors.white.withValues(
+          alpha: random.nextDouble() * 0.35 + 0.08,
+        );
       canvas.drawCircle(Offset(dx, dy), radius, paint);
     }
   }
