@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+/// Tema Material terang dan gelap yang dipilih berdasarkan mode tema aplikasi.
 class AppTheme {
   static final ThemeData lightTheme = ThemeData(
     useMaterial3: true,

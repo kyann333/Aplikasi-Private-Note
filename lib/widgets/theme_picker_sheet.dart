@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../controllers/theme_controller.dart';
 import 'theme_selector.dart';
 
+/// Membuka kontrol mode tema global dan gambar wallpaper dalam memori.
 Future<void> showThemePickerSheet(BuildContext context) {
   final controller = ThemeController.instance;
 

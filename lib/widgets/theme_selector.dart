@@ -8,6 +8,7 @@ class ThemeSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = ThemeController.instance;
 
+    // Selaraskan segmen yang dipilih dengan state tema global.
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: controller.themeMode,
       builder: (context, currentMode, _) {

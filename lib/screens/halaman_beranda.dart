@@ -46,6 +46,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   ];
 
   Future<void> _openNote(NoteItem note) async {
+    // Isi editor dari catatan ini, lalu terapkan hasilnya ke daftar.
     final result = await Navigator.push<NoteEditorResult>(
       context,
       MaterialPageRoute(
@@ -99,6 +100,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
           : DecorationImage(
               image: MemoryImage(imageBytes),
               fit: BoxFit.cover,
+              // Lapisi kartu bergambar agar teks catatan tetap mudah dibaca.
               colorFilter: ColorFilter.mode(
                 (isDark ? Colors.black : Colors.white).withValues(
                   alpha: isDark ? 0.48 : 0.58,
@@ -134,6 +136,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
+      // Bangun ulang latar saat byte wallpaper global berubah.
       body: ValueListenableBuilder<Uint8List?>(
         valueListenable: ThemeController.instance.backgroundImageBytes,
         builder: (context, imageBytes, _) {
@@ -163,6 +166,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                 ),
 
               // 4. Konten utama beranda
+              // Konten utama berada di atas wallpaper atau bintang dekoratif.
               SafeArea(
                 child: CustomScrollView(
                   physics: const BouncingScrollPhysics(),
@@ -654,6 +658,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             child: IconButton(
               icon: Icon(Icons.add, color: onSurface, size: 26),
               onPressed: () async {
+                // Tambahkan catatan baru ke memori dari hasil yang dikembalikan editor.
                 final result = await Navigator.push<NoteEditorResult>(
                   context,
                   MaterialPageRoute(
@@ -685,6 +690,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   }
 }
 
+/// Item pustaka dalam memori, termasuk pengaturan tampilan per catatan.
 class NoteItem {
   final String title;
   final String content;
