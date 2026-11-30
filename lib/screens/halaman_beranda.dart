@@ -1,10 +1,11 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import 'halaman_editor_catatan.dart';
-
+import '../controllers/theme_controller.dart';
 import '../widgets/theme_picker_sheet.dart'; // ini manggel mekanisme latar belkang tema
+import 'halaman_editor_catatan.dart';
 
 class HalamanBerandaScreen extends StatefulWidget {
   const HalamanBerandaScreen({super.key});
@@ -45,7 +46,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   ];
 
   Future<void> _openNote(NoteItem note) async {
-    final result = await Navigator.push<Map<String, String>>(
+    final result = await Navigator.push<NoteEditorResult>(
       context,
       MaterialPageRoute(
         builder: (context) => HalamanEditorScreen(
@@ -53,6 +54,8 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
           initialTitle: note.title,
           initialContent: note.content,
           initialFolder: note.tags.isNotEmpty ? note.tags.first : 'Private',
+          initialBackgroundImageBytes: note.backgroundImageBytes,
+          initialAppearanceMode: note.appearanceMode,
         ),
       ),
     );
@@ -61,14 +64,53 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     if (index == -1) return;
     setState(() {
       _notes[index] = NoteItem(
-        title: result['title']!,
-        content: result['content']!,
-        tags: [result['folder']!, ...note.tags.skip(1)],
+        title: result.title,
+        content: result.content,
+        tags: [result.folder, ...note.tags.skip(1)],
         timeAgo: 'Just now',
         dotColor: note.dotColor,
         isPinned: note.isPinned,
+        backgroundImageBytes: result.backgroundImageBytes,
+        appearanceMode: result.appearanceMode,
       );
     });
+  }
+
+  bool _isDarkForNote(NoteItem note, BuildContext context) {
+    if (note.appearanceMode == ThemeMode.dark) return true;
+    if (note.appearanceMode == ThemeMode.light) return false;
+    return MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+  }
+
+  BoxDecoration _noteCardDecoration(
+    NoteItem note, {
+    required bool isDark,
+    required double radius,
+  }) {
+    final imageBytes = note.backgroundImageBytes;
+    return BoxDecoration(
+      color: imageBytes == null
+          ? isDark
+                ? const Color(0xFF151311)
+                : Colors.white
+          : null,
+      image: imageBytes == null
+          ? null
+          : DecorationImage(
+              image: MemoryImage(imageBytes),
+              fit: BoxFit.cover,
+              colorFilter: ColorFilter.mode(
+                (isDark ? Colors.black : Colors.white).withValues(
+                  alpha: isDark ? 0.48 : 0.58,
+                ),
+                BlendMode.srcOver,
+              ),
+            ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.2),
+      ),
+    );
   }
 
   @override
@@ -77,6 +119,11 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = colors.onSurface;
+    final headerShadow = Shadow(
+      color: (isDark ? Colors.black : Colors.white).withValues(alpha: 0.75),
+      blurRadius: 3,
+      offset: const Offset(0, 1),
+    );
     const topIcons = [
       Icons.tune,
       Icons.lock_outline,
@@ -87,196 +134,419 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(painter: _StarDustPainter(isDark: isDark)),
-            ),
-          ),
-          SafeArea(
-            child: CustomScrollView(
-              physics: const BouncingScrollPhysics(),
-              slivers: [
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
-                  sliver: SliverList(
-                    delegate: SliverChildListDelegate([
-                      // 1. Top Action Bar
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surface.withValues(alpha: 0.92),
-                          borderRadius: BorderRadius.circular(36),
-                          border: Border.all(
-                            color: colors.outline.withValues(alpha: 0.2),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(topIcons.length, (index) {
-                            final isSelected = selectedTopIndex == index;
-                            return GestureDetector(
-                              onTap: () {
-                                if (index == 0) {
-                                  showThemePickerSheet(context);
-                                  return;
-                                }
+      body: ValueListenableBuilder<Uint8List?>(
+        valueListenable: ThemeController.instance.backgroundImageBytes,
+        builder: (context, imageBytes, _) {
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. Warna dasar tema
+              ColoredBox(color: theme.scaffoldBackgroundColor),
 
-                                setState(() {
-                                  selectedTopIndex = isSelected ? -1 : index;
-                                });
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Tombol ke-${index + 1} ditekan',
-                                    ),
-                                    duration: const Duration(milliseconds: 700),
-                                  ),
-                                );
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 180),
-                                width: 46,
-                                height: 46,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: isSelected
-                                      ? const Color(0xFFC9A882)
-                                            .withValues(alpha: 0.25)
-                                      : colors.surface,
-                                ),
-                                child: Icon(
-                                  topIcons[index],
-                                  size: 20,
-                                  color: isSelected
-                                      ? const Color(0xFFD6B895)
-                                      : onSurface.withValues(alpha: 0.7),
-                                ),
-                              ),
-                            );
-                          }),
-                        ),
-                      ),
+              // 2. Gambar latar pilihan user (jika ada)
+              if (imageBytes != null)
+                Image.memory(
+                  imageBytes,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
 
-                      const SizedBox(height: 16),
+              // 3. Dekorasi bintang hanya saat tidak ada gambar latar
+              if (imageBytes == null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _StarDustPainter(isDark: isDark),
+                    ),
+                  ),
+                ),
 
-                      const SizedBox(height: 28),
-
-                      // 2. Library & View Mode Toggle
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'LIBRARY',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    letterSpacing: 1.6,
-                                    fontWeight: FontWeight.w600,
-                                    color: onSurface.withValues(alpha: 0.55),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Note Terbaru',
-                                  style: const TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.5,
-                                  ).copyWith(color: onSurface),
-                                ),
-                              ],
-                            ),
-                          ),
+              // 4. Konten utama beranda
+              SafeArea(
+                child: CustomScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate([
+                          // 1. Top Action Bar
                           Container(
-                            padding: const EdgeInsets.all(4),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
                             decoration: BoxDecoration(
                               color: colors.surface,
-                              borderRadius: BorderRadius.circular(24),
+                              borderRadius: BorderRadius.circular(36),
                               border: Border.all(
                                 color: colors.outline.withValues(alpha: 0.2),
                               ),
                             ),
                             child: Row(
-                              children: [
-                                GestureDetector(
-                                  onTap: () =>
-                                      setState(() => isListView = true),
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: List.generate(topIcons.length, (index) {
+                                final isSelected = selectedTopIndex == index;
+                                return GestureDetector(
+                                  onTap: () {
+                                    if (index == 0) {
+                                      showThemePickerSheet(context);
+                                      return;
+                                    }
+
+                                    setState(() {
+                                      selectedTopIndex = isSelected
+                                          ? -1
+                                          : index;
+                                    });
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Tombol ke-${index + 1} ditekan',
+                                        ),
+                                        duration: const Duration(
+                                          milliseconds: 700,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 180),
-                                    width: 44,
-                                    height: 36,
+                                    width: 46,
+                                    height: 46,
                                     decoration: BoxDecoration(
-                                      color: isListView
-                                          ? const Color(0xFFC7A680)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(18),
+                                      shape: BoxShape.circle,
+                                      color: isSelected
+                                          ? const Color(0xFFC9A882)
+                                                .withValues(alpha: 0.25)
+                                          : colors.surface,
                                     ),
                                     child: Icon(
-                                      Icons.view_agenda_outlined,
-                                      size: 18,
-                                      color: isListView
-                                          ? const Color(0xFF14110E)
-                                          : onSurface.withValues(alpha: 0.75),
+                                      topIcons[index],
+                                      size: 20,
+                                      color: isSelected
+                                          ? const Color(0xFFD6B895)
+                                          : onSurface.withValues(alpha: 0.7),
                                     ),
                                   ),
-                                ),
-                                GestureDetector(
-                                  onTap: () =>
-                                      setState(() => isListView = false),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 180),
-                                    width: 44,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: !isListView
-                                          ? const Color(0xFFC7A680)
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(18),
-                                    ),
-                                    child: Icon(
-                                      Icons.grid_view_rounded,
-                                      size: 18,
-                                      color: !isListView
-                                          ? const Color(0xFF14110E)
-                                          : onSurface.withValues(alpha: 0.75),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                );
+                              }),
                             ),
                           ),
-                        ],
-                      ),
 
-                      const SizedBox(height: 16),
+                          const SizedBox(height: 16),
 
-                      // 3. List atau Grid Catatan
-                      if (isListView)
-                        Column(
-                          children: _notes.map((note) {
-                            return GestureDetector(
-                              onTap: () => _openNote(note),
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 14),
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.all(20),
-                                  decoration: BoxDecoration(
-                                    color: colors.surface,
-                                    borderRadius: BorderRadius.circular(24),
-                                    border: Border.all(
-                                      color: colors.outline.withValues(
-                                        alpha: 0.2,
+                          const SizedBox(height: 28),
+
+                          // 2. Library & View Mode Toggle
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'LIBRARY',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        letterSpacing: 1.6,
+                                        fontWeight: FontWeight.w600,
+                                        color: onSurface.withValues(
+                                          alpha: 0.55,
+                                        ),
+                                        shadows: [headerShadow],
                                       ),
                                     ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'Note Terbaru',
+                                      style:
+                                          const TextStyle(
+                                            fontSize: 30,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -0.5,
+                                          ).copyWith(
+                                            color: onSurface,
+                                            shadows: [headerShadow],
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: colors.surface,
+                                  borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(
+                                    color: colors.outline.withValues(
+                                      alpha: 0.2,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    GestureDetector(
+                                      onTap: () =>
+                                          setState(() => isListView = true),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        width: 44,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: isListView
+                                              ? const Color(0xFFC7A680)
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.view_agenda_outlined,
+                                          size: 18,
+                                          color: isListView
+                                              ? const Color(0xFF14110E)
+                                              : onSurface.withValues(
+                                                  alpha: 0.75,
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                    GestureDetector(
+                                      onTap: () =>
+                                          setState(() => isListView = false),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        width: 44,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: !isListView
+                                              ? const Color(0xFFC7A680)
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.grid_view_rounded,
+                                          size: 18,
+                                          color: !isListView
+                                              ? const Color(0xFF14110E)
+                                              : onSurface.withValues(
+                                                  alpha: 0.75,
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 16),
+
+                          // 3. List atau Grid Catatan
+                          if (isListView)
+                            Column(
+                              children: _notes.map((note) {
+                                final noteIsDark = _isDarkForNote(
+                                  note,
+                                  context,
+                                );
+                                final noteForeground = noteIsDark
+                                    ? const Color(0xFFF3EFEA)
+                                    : const Color(0xFF24211D);
+                                final noteTagSurface =
+                                    (noteIsDark
+                                            ? const Color(0xFF151311)
+                                            : Colors.white)
+                                        .withValues(
+                                          alpha:
+                                              note.backgroundImageBytes == null
+                                              ? 1
+                                              : 0.86,
+                                        );
+                                return GestureDetector(
+                                  onTap: () => _openNote(note),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 14),
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(20),
+                                      decoration: _noteCardDecoration(
+                                        note,
+                                        isDark: noteIsDark,
+                                        radius: 24,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 10,
+                                                height: 10,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: note.dotColor,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Text(
+                                                  note.title,
+                                                  style: TextStyle(
+                                                    fontSize: 18,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: noteForeground,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (note.isPinned) ...[
+                                                Transform.rotate(
+                                                  angle: 0.55,
+                                                  child: Icon(
+                                                    Icons.push_pin,
+                                                    size: 17,
+                                                    color: noteForeground
+                                                        .withValues(
+                                                          alpha: 0.65,
+                                                        ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 12),
+                                              ],
+                                              Icon(
+                                                Icons.more_vert,
+                                                size: 20,
+                                                color: noteForeground
+                                                    .withValues(alpha: 0.7),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 14),
+                                          Text(
+                                            note.content,
+                                            style: TextStyle(
+                                              fontSize: 15.5,
+                                              height: 1.45,
+                                              color: noteForeground.withValues(
+                                                alpha: 0.78,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 18),
+                                          Wrap(
+                                            spacing: 8,
+                                            runSpacing: 8,
+                                            children: note.tags.map((tag) {
+                                              final isFolderTag =
+                                                  tag == 'Research';
+                                              return Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 12,
+                                                      vertical: 6,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: noteTagSurface,
+                                                  borderRadius:
+                                                      BorderRadius.circular(12),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    if (isFolderTag) ...[
+                                                      Icon(
+                                                        Icons.folder_outlined,
+                                                        size: 14,
+                                                        color: noteForeground
+                                                            .withValues(
+                                                              alpha: 0.75,
+                                                            ),
+                                                      ),
+                                                      const SizedBox(width: 6),
+                                                    ],
+                                                    Text(
+                                                      tag,
+                                                      style: TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                        color: noteForeground
+                                                            .withValues(
+                                                              alpha: 0.85,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            }).toList(),
+                                          ),
+                                          const SizedBox(height: 14),
+                                          Row(
+                                            children: [
+                                              Icon(
+                                                Icons.access_time,
+                                                size: 14,
+                                                color: noteForeground
+                                                    .withValues(alpha: 0.5),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                note.timeAgo,
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  color: noteForeground
+                                                      .withValues(alpha: 0.55),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            )
+                          else
+                            GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: _notes.length,
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 2,
+                                    crossAxisSpacing: 12,
+                                    mainAxisSpacing: 12,
+                                    childAspectRatio: 0.8,
+                                  ),
+                              itemBuilder: (context, index) {
+                                final note = _notes[index];
+                                final noteIsDark = _isDarkForNote(
+                                  note,
+                                  context,
+                                );
+                                final noteForeground = noteIsDark
+                                    ? const Color(0xFFF3EFEA)
+                                    : const Color(0xFF24211D);
+                                return Container(
+                                  padding: const EdgeInsets.all(16),
+                                  decoration: _noteCardDecoration(
+                                    note,
+                                    isDark: noteIsDark,
+                                    radius: 22,
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -285,216 +555,67 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       Row(
                                         children: [
                                           Container(
-                                            width: 10,
-                                            height: 10,
+                                            width: 9,
+                                            height: 9,
                                             decoration: BoxDecoration(
                                               shape: BoxShape.circle,
                                               color: note.dotColor,
                                             ),
                                           ),
-                                          const SizedBox(width: 12),
+                                          const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
                                               note.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 18,
+                                                fontSize: 15,
                                                 fontWeight: FontWeight.w600,
-                                                color: onSurface,
-                                              ),
-                                            ),
-                                          ),
-                                          if (note.isPinned) ...[
-                                            Transform.rotate(
-                                              angle: 0.55,
-                                              child: Icon(
-                                                Icons.push_pin,
-                                                size: 17,
-                                                color: onSurface.withValues(
-                                                  alpha: 0.65,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                          ],
-                                          Icon(
-                                            Icons.more_vert,
-                                            size: 20,
-                                            color: onSurface.withValues(
-                                              alpha: 0.7,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 14),
-                                      Text(
-                                        note.content,
-                                        style: TextStyle(
-                                          fontSize: 15.5,
-                                          height: 1.45,
-                                          color: onSurface.withValues(
-                                            alpha: 0.78,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 18),
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 8,
-                                        children: note.tags.map((tag) {
-                                          final isFolderTag = tag == 'Research';
-                                          return Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 6,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: colors.surface,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                if (isFolderTag) ...[
-                                                  Icon(
-                                                    Icons.folder_outlined,
-                                                    size: 14,
-                                                    color: onSurface.withValues(
-                                                      alpha: 0.75,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                ],
-                                                Text(
-                                                  tag,
-                                                  style: TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w500,
-                                                    color: onSurface.withValues(
-                                                      alpha: 0.85,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          );
-                                        }).toList(),
-                                      ),
-                                      const SizedBox(height: 14),
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            Icons.access_time,
-                                            size: 14,
-                                            color: onSurface.withValues(
-                                              alpha: 0.5,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            note.timeAgo,
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              color: onSurface.withValues(
-                                                alpha: 0.55,
+                                                color: noteForeground,
                                               ),
                                             ),
                                           ),
                                         ],
                                       ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        )
-                      else
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _notes.length,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                crossAxisSpacing: 12,
-                                mainAxisSpacing: 12,
-                                childAspectRatio: 0.8,
-                              ),
-                          itemBuilder: (context, index) {
-                            final note = _notes[index];
-                            return Container(
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                color: colors.surface,
-                                borderRadius: BorderRadius.circular(22),
-                                border: Border.all(
-                                  color: colors.outline.withValues(alpha: 0.2),
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        width: 9,
-                                        height: 9,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: note.dotColor,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(height: 10),
                                       Expanded(
                                         child: Text(
-                                          note.title,
-                                          maxLines: 1,
+                                          note.content,
+                                          maxLines: 4,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w600,
-                                            color: onSurface,
+                                            fontSize: 13.5,
+                                            height: 1.4,
+                                            color: noteForeground.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        note.timeAgo,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: noteForeground.withValues(
+                                            alpha: 0.5,
                                           ),
                                         ),
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 10),
-                                  Expanded(
-                                    child: Text(
-                                      note.content,
-                                      maxLines: 4,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        height: 1.4,
-                                        color: onSurface.withValues(
-                                          alpha: 0.75,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    note.timeAgo,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: onSurface.withValues(alpha: 0.5),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                    ]),
-                  ),
+                                );
+                              },
+                            ),
+                        ]),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
 
       // 4. Floating Action Buttons
@@ -533,7 +654,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             child: IconButton(
               icon: Icon(Icons.add, color: onSurface, size: 26),
               onPressed: () async {
-                final result = await Navigator.push<Map<String, String>>(
+                final result = await Navigator.push<NoteEditorResult>(
                   context,
                   MaterialPageRoute(
                     builder: (context) => const HalamanEditorScreen(),
@@ -544,12 +665,14 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                   _notes.insert(
                     0,
                     NoteItem(
-                      title: result['title']!,
-                      content: result['content']!,
-                      tags: [result['folder']!],
+                      title: result.title,
+                      content: result.content,
+                      tags: [result.folder],
                       timeAgo: 'Just now',
                       dotColor: const Color(0xFFC9A882),
                       isPinned: false,
+                      backgroundImageBytes: result.backgroundImageBytes,
+                      appearanceMode: result.appearanceMode,
                     ),
                   );
                 });
@@ -569,6 +692,8 @@ class NoteItem {
   final String timeAgo;
   final Color dotColor;
   final bool isPinned;
+  final Uint8List? backgroundImageBytes;
+  final ThemeMode appearanceMode;
 
   NoteItem({
     required this.title,
@@ -577,6 +702,8 @@ class NoteItem {
     required this.timeAgo,
     required this.dotColor,
     required this.isPinned,
+    this.backgroundImageBytes,
+    this.appearanceMode = ThemeMode.system,
   });
 }
 
