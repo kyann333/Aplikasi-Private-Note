@@ -46,7 +46,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   ];
 
   Future<void> _openNote(NoteItem note) async {
-    final result = await Navigator.push(
+    final result = await Navigator.push<NoteEditorResult>(
       context,
       MaterialPageRoute(
         builder: (context) => HalamanEditorScreen(
@@ -54,6 +54,8 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
           initialTitle: note.title,
           initialContent: note.content,
           initialFolder: note.tags.isNotEmpty ? note.tags.first : 'Private',
+          initialBackgroundImageBytes: note.backgroundImageBytes,
+          initialAppearanceMode: note.appearanceMode,
         ),
       ),
     );
@@ -62,12 +64,14 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     if (index == -1) return;
     setState(() {
       _notes[index] = NoteItem(
-        title: result['title']!,
-        content: result['content']!,
-        tags: [result['folder']!, ...note.tags.skip(1)],
+        title: result.title,
+        content: result.content,
+        tags: [result.folder, ...note.tags.skip(1)],
         timeAgo: 'Just now',
         dotColor: note.dotColor,
         isPinned: note.isPinned,
+        backgroundImageBytes: result.backgroundImageBytes,
+        appearanceMode: result.appearanceMode,
       );
     });
   }
@@ -599,7 +603,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             child: IconButton(
               icon: Icon(Icons.add, color: onSurface, size: 26),
               onPressed: () async {
-                final result = await Navigator.push(
+                final result = await Navigator.push<NoteEditorResult>(
                   context,
                   MaterialPageRoute(
                     builder: (context) => const HalamanEditorScreen(),
@@ -610,12 +614,14 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                   _notes.insert(
                     0,
                     NoteItem(
-                      title: result['title']!,
-                      content: result['content']!,
-                      tags: [result['folder']!],
+                      title: result.title,
+                      content: result.content,
+                      tags: [result.folder],
                       timeAgo: 'Just now',
                       dotColor: const Color(0xFFC9A882),
                       isPinned: false,
+                      backgroundImageBytes: result.backgroundImageBytes,
+                      appearanceMode: result.appearanceMode,
                     ),
                   );
                 });
@@ -635,6 +641,8 @@ class NoteItem {
   final String timeAgo;
   final Color dotColor;
   final bool isPinned;
+  final Uint8List? backgroundImageBytes;
+  final ThemeMode appearanceMode;
 
   NoteItem({
     required this.title,
@@ -643,6 +651,8 @@ class NoteItem {
     required this.timeAgo,
     required this.dotColor,
     required this.isPinned,
+    this.backgroundImageBytes,
+    this.appearanceMode = ThemeMode.system,
   });
 }
 

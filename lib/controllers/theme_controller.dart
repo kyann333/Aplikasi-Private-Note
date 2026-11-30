@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -7,8 +8,9 @@ class ThemeController {
 
   static final ThemeController instance = ThemeController._();
 
-  final ValueNotifier<ThemeMode> themeMode =
-      ValueNotifier<ThemeMode>(ThemeMode.system);
+  final ValueNotifier<ThemeMode> themeMode = ValueNotifier<ThemeMode>(
+    ThemeMode.system,
+  );
 
   final ValueNotifier<Uint8List?> backgroundImageBytes =
       ValueNotifier<Uint8List?>(null);
@@ -19,7 +21,7 @@ class ThemeController {
     themeMode.value = mode;
   }
 
-  Future<void> pickBackgroundImage() async {
+  Future<Uint8List?> pickImageBytes() async {
     final XFile? picked = await _picker.pickImage(
       source: ImageSource.gallery,
       maxWidth: 1920,
@@ -27,9 +29,15 @@ class ThemeController {
       imageQuality: 85,
     );
 
-    if (picked == null) return;
+    if (picked == null) return null;
 
-    final bytes = await picked.readAsBytes();
+    return picked.readAsBytes();
+  }
+
+  Future<void> pickBackgroundImage() async {
+    final bytes = await pickImageBytes();
+    if (bytes == null) return;
+
     backgroundImageBytes.value = bytes;
   }
 
