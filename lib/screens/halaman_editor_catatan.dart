@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../controllers/theme_controller.dart';
@@ -31,16 +31,31 @@ class HalamanEditorScreen extends StatefulWidget {
 class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _contentController;
+  late final FocusNode _contentFocusNode;
+  late final FocusNode _undoFocusNode;
+  late final FocusNode _redoFocusNode;
+  late TextEditingValue _lastContentValue;
 
   String _selectedFolder = 'Private';
+  // State tampilan per catatan dikembalikan ke pustaka, bukan disimpan di sini.
   late final ValueNotifier<Uint8List?> _backgroundImageBytes;
   late final ValueNotifier<ThemeMode> _appearanceMode;
+  // Snapshot menyimpan teks dan seleksi; pengetikan cepat dikelompokkan.
+  final List<TextEditingValue> _undoStack = [];
+  final List<TextEditingValue> _redoStack = [];
   bool _isSaved = true;
+  // Tombol gaya di toolbar mengatur tampilan teks isi catatan.
   bool _isBold = false;
   bool _isItalic = false;
   bool _isUnderline = false;
+  // Cegah snapshot hasil pemulihan tercatat sebagai perubahan baru.
+  bool _isApplyingHistory = false;
   int _activeFormatIndex = -1;
   Timer? _debounce;
+  Timer? _historyGroupTimer;
+  static const _historyGroupDuration = Duration(milliseconds: 600);
+  static const _maxHistoryEntries = 100;
+  // Key SharedPreferences ini hanya menyimpan draft catatan baru yang belum selesai.
   static const _kDraftTitle = 'draft_title';
   static const _kDraftContent = 'draft_content';
   static const _kDraftFolder = 'draft_folder';
@@ -57,15 +72,19 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
     _appearanceMode = ValueNotifier<ThemeMode>(widget.initialAppearanceMode);
     _titleController = TextEditingController(text: widget.initialTitle);
     _contentController = TextEditingController(text: widget.initialContent);
+    _lastContentValue = _contentController.value;
+    _contentFocusNode = FocusNode()..addListener(_onContentFocusChanged);
+    _undoFocusNode = FocusNode(canRequestFocus: false);
+    _redoFocusNode = FocusNode(canRequestFocus: false);
 
     _loadDraft();
 
     _titleController.addListener(_onTextChanged);
-    _contentController.addListener(_onTextChanged);
+    _contentController.addListener(_onContentChanged);
   }
 
   Future<void> _loadDraft() async {
-    // Hanya muat draf kalau editor dibuka kosong (catatan baru)
+    // Muat draft yang belum selesai hanya saat membuat catatan baru.
     if (widget.isEditing) return;
 
     final prefs = await SharedPreferences.getInstance();
@@ -73,15 +92,26 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
     final content = prefs.getString(_kDraftContent) ?? '';
     final folder = prefs.getString(_kDraftFolder) ?? widget.initialFolder;
     if (!mounted) return;
-    setState(() {
-      _titleController.text = title;
-      _contentController.text = content;
-      _selectedFolder = folder;
-      _isSaved = true;
-    });
+    _isApplyingHistory = true;
+    try {
+      setState(() {
+        _titleController.text = title;
+        _contentController.text = content;
+        _selectedFolder = folder;
+        _isSaved = true;
+      });
+      _lastContentValue = _contentController.value;
+      _undoStack.clear();
+      _redoStack.clear();
+      _historyGroupTimer?.cancel();
+      _historyGroupTimer = null;
+    } finally {
+      _isApplyingHistory = false;
+    }
   }
 
   Future<void> _saveDraft() async {
+    // Catatan yang ada dikembalikan ke pustaka; hanya draft catatan baru disimpan.
     if (!widget.isEditing) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kDraftTitle, _titleController.text);
@@ -93,6 +123,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
   }
 
   Future<void> _clearDraft() async {
+    // Hapus draft yang belum selesai saat editor catatan baru ditutup.
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kDraftTitle);
     await prefs.remove(_kDraftContent);
@@ -103,15 +134,93 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
     if (_isSaved) {
       setState(() => _isSaved = false);
     }
+    // Gabungkan perubahan cepat menjadi satu penyimpanan setelah pengetikan berhenti.
     _debounce?.cancel();
     _debounce = Timer(const Duration(seconds: 1), _saveDraft);
+  }
+
+  void _onContentChanged() {
+    final value = _contentController.value;
+    if (_isApplyingHistory) {
+      _lastContentValue = value;
+      return;
+    }
+    if (value.text != _lastContentValue.text) {
+      final undoWasEmpty = _undoStack.isEmpty;
+      final redoWasAvailable = _redoStack.isNotEmpty;
+      if (_historyGroupTimer == null) {
+        _undoStack.add(_lastContentValue);
+        if (_undoStack.length > _maxHistoryEntries) {
+          _undoStack.removeAt(0);
+        }
+      }
+      _redoStack.clear();
+      _historyGroupTimer?.cancel();
+      _historyGroupTimer = Timer(_historyGroupDuration, () {
+        _historyGroupTimer = null;
+      });
+      if (undoWasEmpty != _undoStack.isEmpty ||
+          redoWasAvailable != _redoStack.isNotEmpty) {
+        setState(() {});
+      }
+    }
+    _lastContentValue = value;
+    _onTextChanged();
+  }
+
+  // Rebuild the app bar when note-content focus changes.
+  void _onContentFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _undoContent() {
+    if (_undoStack.isEmpty) return;
+    _historyGroupTimer?.cancel();
+    _historyGroupTimer = null;
+    final value = _undoStack.removeLast();
+    _isApplyingHistory = true;
+    try {
+      setState(() {
+        _redoStack.add(_contentController.value);
+        _contentController.value = value;
+        _lastContentValue = value;
+      });
+    } finally {
+      _isApplyingHistory = false;
+    }
+    _onTextChanged();
+  }
+
+  void _redoContent() {
+    if (_redoStack.isEmpty) return;
+    _historyGroupTimer?.cancel();
+    _historyGroupTimer = null;
+    final value = _redoStack.removeLast();
+    _isApplyingHistory = true;
+    try {
+      setState(() {
+        _undoStack.add(_contentController.value);
+        if (_undoStack.length > _maxHistoryEntries) {
+          _undoStack.removeAt(0);
+        }
+        _contentController.value = value;
+        _lastContentValue = value;
+      });
+    } finally {
+      _isApplyingHistory = false;
+    }
+    _onTextChanged();
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _historyGroupTimer?.cancel();
     _titleController.dispose();
     _contentController.dispose();
+    _contentFocusNode.dispose();
+    _undoFocusNode.dispose();
+    _redoFocusNode.dispose();
     _backgroundImageBytes.dispose();
     _appearanceMode.dispose();
     super.dispose();
@@ -119,6 +228,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Bangun ulang editor saat tema atau wallpaper catatan berubah.
     return AnimatedBuilder(
       animation: Listenable.merge([_backgroundImageBytes, _appearanceMode]),
       builder: (context, _) {
@@ -186,6 +296,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              // Keep wallpaper behind the editor; foreground panels add contrast.
               ColoredBox(color: backgroundColor),
 
               // 2. Gambar latar pilihan user
@@ -198,205 +309,266 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                 ),
 
               // 3. Konten editor
-              Scaffold(
-                backgroundColor: Colors.transparent,
-                body: SafeArea(
-                  child: Column(
-                    children: [
-                      // 1. Top App Bar (Back + Cloud Saved + AI Sparkle + More)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                        child: Row(
-                          children: [
-                            IconButton(
-                              icon: Icon(
-                                Icons.arrow_back,
-                                color: primaryText,
-                                size: 24,
-                                shadows: shadowList,
-                              ),
-                              onPressed: () async {
-                                _debounce?.cancel();
-                                final title = _titleController.text.trim();
-                                final content = _contentController.text.trim();
-                                if (!widget.isEditing) await _clearDraft();
-                                if (!context.mounted) return;
-                                if (title.isEmpty &&
-                                    content.isEmpty &&
-                                    imageBytes == null) {
-                                  Navigator.pop(context);
-                                  return;
-                                }
-                                Navigator.pop(
-                                  context,
-                                  NoteEditorResult(
-                                    title: title.isEmpty
-                                        ? 'Tanpa judul'
-                                        : title,
-                                    content: content,
-                                    folder: _selectedFolder,
-                                    backgroundImageBytes: imageBytes,
-                                    appearanceMode: appearanceMode,
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(width: 6),
-                            Icon(
-                              Icons.cloud_done_outlined,
-                              size: 18,
-                              color: secondaryText,
-                              shadows: shadowList,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _isSaved ? 'Saved' : 'Saving...',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: primaryText,
-                                shadows: shadowList,
-                              ),
-                            ),
-                            const Spacer(),
-                            Container(
-                              width: 46,
-                              height: 46,
-                              decoration: BoxDecoration(
-                                color: panelColor,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: IconButton(
+              // Arahkan pintasan undo/redo ke stack riwayat kustom yang sama.
+              CallbackShortcuts(
+                bindings: <ShortcutActivator, VoidCallback>{
+                  const SingleActivator(
+                    LogicalKeyboardKey.keyZ,
+                    control: true,
+                  ): () {
+                    if (_undoStack.isNotEmpty) _undoContent();
+                  },
+                  const SingleActivator(
+                    LogicalKeyboardKey.keyY,
+                    control: true,
+                  ): () {
+                    if (_redoStack.isNotEmpty) _redoContent();
+                  },
+                },
+                child: Scaffold(
+                  backgroundColor: Colors.transparent,
+                  body: SafeArea(
+                    child: Column(
+                      children: [
+                        // 1. Top App Bar (Back + Cloud Saved + AI Sparkle + More)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                          child: Row(
+                            children: [
+                              IconButton(
                                 icon: Icon(
-                                  Icons.auto_awesome,
-                                  color: isDark
-                                      ? const Color(0xFFC9A882)
-                                      : const Color(0xFF7A5731),
-                                  size: 20,
+                                  Icons.arrow_back,
+                                  color: primaryText,
+                                  size: 24,
+                                  shadows: shadowList,
                                 ),
-                                onPressed: () {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'AI Assistant untuk catatan ini',
-                                      ),
-                                      duration: Duration(milliseconds: 800),
+                                onPressed: () async {
+                                  _debounce?.cancel();
+                                  final title = _titleController.text.trim();
+                                  final content = _contentController.text
+                                      .trim();
+                                  if (!widget.isEditing) await _clearDraft();
+                                  if (!context.mounted) return;
+                                  if (title.isEmpty &&
+                                      content.isEmpty &&
+                                      imageBytes == null) {
+                                    Navigator.pop(context);
+                                    return;
+                                  }
+                                  Navigator.pop(
+                                    context,
+                                    NoteEditorResult(
+                                      title: title.isEmpty
+                                          ? 'Tanpa judul'
+                                          : title,
+                                      content: content,
+                                      folder: _selectedFolder,
+                                      backgroundImageBytes: imageBytes,
+                                      appearanceMode: appearanceMode,
                                     ),
                                   );
                                 },
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            PopupMenuButton<_EditorMenuAction>(
-                              tooltip: 'Opsi catatan',
-                              icon: Icon(
-                                Icons.more_vert,
-                                color: primaryText,
-                                size: 22,
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.cloud_done_outlined,
+                                size: 18,
+                                color: secondaryText,
                                 shadows: shadowList,
                               ),
-                              onSelected: (action) async {
-                                if (action == _EditorMenuAction.setLightTheme) {
-                                  _appearanceMode.value = ThemeMode.light;
-                                } else if (action ==
-                                    _EditorMenuAction.setDarkTheme) {
-                                  _appearanceMode.value = ThemeMode.dark;
-                                } else if (action ==
-                                    _EditorMenuAction.setSystemTheme) {
-                                  _appearanceMode.value = ThemeMode.system;
-                                } else if (action ==
-                                    _EditorMenuAction.changeBackground) {
-                                  final bytes = await ThemeController.instance
-                                      .pickImageBytes();
-                                  if (bytes == null || !mounted) return;
-                                  _backgroundImageBytes.value = bytes;
-                                } else if (action ==
-                                    _EditorMenuAction.removeBackground) {
-                                  _backgroundImageBytes.value = null;
-                                } else {
-                                  setState(() {
-                                    _isSaved = true;
-                                  });
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Catatan ditandai tersimpan',
+                              const SizedBox(width: 8),
+                              Text(
+                                _isSaved ? 'Saved' : 'Saving...',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: primaryText,
+                                  shadows: shadowList,
+                                ),
+                              ),
+                              // Tampilkan kontrol riwayat selama masih ada perubahan.
+                              if (_contentFocusNode.hasFocus ||
+                                  _undoStack.isNotEmpty ||
+                                  _redoStack.isNotEmpty) ...[
+                                const SizedBox(width: 4),
+                                IconButton(
+                                  focusNode: _undoFocusNode,
+                                  tooltip: 'Undo',
+                                  onPressed: _undoStack.isNotEmpty
+                                      ? _undoContent
+                                      : null,
+                                  color: const Color(0xFFF6F3EE),
+                                  disabledColor: const Color(0xFFF6F3EE)
+                                      .withValues(alpha: 0.3),
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 36,
+                                    height: 36,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.undo,
+                                    size: 20,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black54,
+                                        blurRadius: 3,
+                                        offset: Offset(0, 1),
                                       ),
-                                      duration: Duration(milliseconds: 700),
-                                    ),
-                                  );
-                                }
-                              },
-                              itemBuilder: (context) {
-                                PopupMenuItem<_EditorMenuAction> themeItem({
-                                  required _EditorMenuAction action,
-                                  required IconData icon,
-                                  required String label,
-                                  required bool selected,
-                                }) {
-                                  return PopupMenuItem(
-                                    value: action,
-                                    child: Row(
-                                      children: [
-                                        Icon(icon),
-                                        const SizedBox(width: 12),
-                                        Expanded(child: Text(label)),
-                                        if (selected)
-                                          const Icon(Icons.check, size: 18),
-                                      ],
-                                    ),
-                                  );
-                                }
-
-                                return [
-                                  themeItem(
-                                    action: _EditorMenuAction.setLightTheme,
-                                    icon: Icons.light_mode_outlined,
-                                    label: 'Light',
-                                    selected: appearanceMode == ThemeMode.light,
+                                    ],
                                   ),
-                                  themeItem(
-                                    action: _EditorMenuAction.setDarkTheme,
-                                    icon: Icons.dark_mode_outlined,
-                                    label: 'Dark',
-                                    selected: appearanceMode == ThemeMode.dark,
+                                ),
+                                IconButton(
+                                  focusNode: _redoFocusNode,
+                                  tooltip: 'Redo',
+                                  onPressed: _redoStack.isNotEmpty
+                                      ? _redoContent
+                                      : null,
+                                  color: const Color(0xFFF6F3EE),
+                                  disabledColor: const Color(0xFFF6F3EE)
+                                      .withValues(alpha: 0.3),
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 36,
+                                    height: 36,
                                   ),
-                                  themeItem(
-                                    action: _EditorMenuAction.setSystemTheme,
-                                    icon: Icons.settings_brightness_outlined,
-                                    label: 'System',
-                                    selected:
-                                        appearanceMode == ThemeMode.system,
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.redo,
+                                    size: 20,
+                                    shadows: [
+                                      Shadow(
+                                        color: Colors.black54,
+                                        blurRadius: 3,
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
                                   ),
-                                  const PopupMenuDivider(),
-                                  PopupMenuItem(
-                                    value: _EditorMenuAction.changeBackground,
-                                    child: Row(
-                                      children: [
-                                        const Icon(Icons.wallpaper_outlined),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            imageBytes == null
-                                                ? 'Pilih latar belakang'
-                                                : 'Ganti latar belakang',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
+                                ),
+                              ],
+                              const Spacer(),
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: panelColor,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: IconButton(
+                                  icon: Icon(
+                                    Icons.auto_awesome,
+                                    color: isDark
+                                        ? const Color(0xFFC9A882)
+                                        : const Color(0xFF7A5731),
+                                    size: 20,
+                                  ),
+                                  onPressed: () {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'AI Assistant untuk catatan ini',
                                         ),
-                                      ],
-                                    ),
-                                  ),
-                                  if (imageBytes != null)
-                                    const PopupMenuItem(
-                                      value: _EditorMenuAction.removeBackground,
+                                        duration: Duration(milliseconds: 800),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              PopupMenuButton<_EditorMenuAction>(
+                                tooltip: 'Opsi catatan',
+                                icon: Icon(
+                                  Icons.more_vert,
+                                  color: primaryText,
+                                  size: 22,
+                                  shadows: shadowList,
+                                ),
+                                onSelected: (action) async {
+                                  if (action ==
+                                      _EditorMenuAction.setLightTheme) {
+                                    _appearanceMode.value = ThemeMode.light;
+                                  } else if (action ==
+                                      _EditorMenuAction.setDarkTheme) {
+                                    _appearanceMode.value = ThemeMode.dark;
+                                  } else if (action ==
+                                      _EditorMenuAction.setSystemTheme) {
+                                    _appearanceMode.value = ThemeMode.system;
+                                  } else if (action ==
+                                      _EditorMenuAction.changeBackground) {
+                                    final bytes = await ThemeController.instance
+                                        .pickImageBytes();
+                                    if (bytes == null || !mounted) return;
+                                    _backgroundImageBytes.value = bytes;
+                                  } else if (action ==
+                                      _EditorMenuAction.removeBackground) {
+                                    _backgroundImageBytes.value = null;
+                                  } else {
+                                    setState(() {
+                                      _isSaved = true;
+                                    });
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Catatan ditandai tersimpan',
+                                        ),
+                                        duration: Duration(milliseconds: 700),
+                                      ),
+                                    );
+                                  }
+                                },
+                                itemBuilder: (context) {
+                                  PopupMenuItem<_EditorMenuAction> themeItem({
+                                    required _EditorMenuAction action,
+                                    required IconData icon,
+                                    required String label,
+                                    required bool selected,
+                                  }) {
+                                    return PopupMenuItem(
+                                      value: action,
                                       child: Row(
                                         children: [
-                                          Icon(Icons.delete_outline),
-                                          SizedBox(width: 12),
+                                          Icon(icon),
+                                          const SizedBox(width: 12),
+                                          Expanded(child: Text(label)),
+                                          if (selected)
+                                            const Icon(Icons.check, size: 18),
+                                        ],
+                                      ),
+                                    );
+                                  }
+
+                                  return [
+                                    themeItem(
+                                      action: _EditorMenuAction.setLightTheme,
+                                      icon: Icons.light_mode_outlined,
+                                      label: 'Light',
+                                      selected:
+                                          appearanceMode == ThemeMode.light,
+                                    ),
+                                    themeItem(
+                                      action: _EditorMenuAction.setDarkTheme,
+                                      icon: Icons.dark_mode_outlined,
+                                      label: 'Dark',
+                                      selected:
+                                          appearanceMode == ThemeMode.dark,
+                                    ),
+                                    themeItem(
+                                      action: _EditorMenuAction.setSystemTheme,
+                                      icon: Icons.settings_brightness_outlined,
+                                      label: 'System',
+                                      selected:
+                                          appearanceMode == ThemeMode.system,
+                                    ),
+                                    const PopupMenuDivider(),
+                                    PopupMenuItem(
+                                      value: _EditorMenuAction.changeBackground,
+                                      child: Row(
+                                        children: [
+                                          const Icon(Icons.wallpaper_outlined),
+                                          const SizedBox(width: 12),
                                           Expanded(
                                             child: Text(
-                                              'Hapus latar belakang',
+                                              imageBytes == null
+                                                  ? 'Pilih latar belakang'
+                                                  : 'Ganti latar belakang',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                             ),
@@ -404,406 +576,431 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                                         ],
                                       ),
                                     ),
-                                  const PopupMenuItem(
-                                    value: _EditorMenuAction.markSaved,
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.cloud_done_outlined),
-                                        SizedBox(width: 12),
-                                        Expanded(
-                                          child: Text(
-                                            'Tandai tersimpan',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
+                                    if (imageBytes != null)
+                                      const PopupMenuItem(
+                                        value:
+                                            _EditorMenuAction.removeBackground,
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.delete_outline),
+                                            SizedBox(width: 12),
+                                            Expanded(
+                                              child: Text(
+                                                'Hapus latar belakang',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    const PopupMenuItem(
+                                      value: _EditorMenuAction.markSaved,
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.cloud_done_outlined),
+                                          SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              'Tandai tersimpan',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ),
+                                        ],
+                                      ),
+                                    ),
+                                  ];
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        // 2. Konten Utama (Judul, Folder Selector, Isi Catatan)
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Kotak Judul
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 20,
+                                    vertical: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: panelColor,
+                                    borderRadius: BorderRadius.circular(22),
+                                    border: Border.all(color: borderColor),
+                                  ),
+                                  child: TextField(
+                                    controller: _titleController,
+                                    style: TextStyle(
+                                      fontFamily: 'serif',
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w700,
+                                      color: primaryText,
+                                      height: 1.25,
+                                    ),
+                                    decoration: InputDecoration(
+                                      border: InputBorder.none,
+                                      isCollapsed: true,
+                                      hintText: 'Note title...',
+                                      hintStyle: TextStyle(
+                                        fontFamily: 'serif',
+                                        fontSize: 28,
+                                        color: hintText,
+                                        shadows: shadowList,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                const SizedBox(height: 18),
+
+                                // Pemilih Folder (Private v)
+                                PopupMenuButton<String>(
+                                  color: panelColor,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  onSelected: (value) {
+                                    setState(() {
+                                      _selectedFolder = value;
+                                      _isSaved = false;
+                                    });
+                                    _debounce?.cancel();
+                                    _debounce = Timer(
+                                      const Duration(seconds: 1),
+                                      _saveDraft,
+                                    );
+                                  },
+                                  itemBuilder: (context) => _folders
+                                      .map(
+                                        (folder) => PopupMenuItem<String>(
+                                          value: folder,
+                                          child: Text(
+                                            folder,
+                                            style: TextStyle(
+                                              color: primaryText,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: panelColor,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.folder_outlined,
+                                          size: 18,
+                                          color: secondaryText,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          _selectedFolder,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                            color: primaryText,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Icon(
+                                          Icons.keyboard_arrow_down,
+                                          size: 18,
+                                          color: secondaryText,
                                         ),
                                       ],
                                     ),
                                   ),
-                                ];
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
+                                ),
 
-                      // 2. Konten Utama (Judul, Folder Selector, Isi Catatan)
-                      Expanded(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Kotak Judul
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 20,
-                                  vertical: 14,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: panelColor,
-                                  borderRadius: BorderRadius.circular(22),
-                                  border: Border.all(color: borderColor),
-                                ),
-                                child: TextField(
-                                  controller: _titleController,
-                                  style: TextStyle(
-                                    fontFamily: 'serif',
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w700,
-                                    color: primaryText,
-                                    height: 1.25,
-                                  ),
-                                  decoration: InputDecoration(
-                                    border: InputBorder.none,
-                                    isCollapsed: true,
-                                    hintText: 'Note title...',
-                                    hintStyle: TextStyle(
-                                      fontFamily: 'serif',
-                                      fontSize: 28,
-                                      color: hintText,
-                                      shadows: shadowList,
-                                    ),
-                                  ),
-                                ),
-                              ),
+                                const SizedBox(height: 22),
 
-                              const SizedBox(height: 18),
-
-                              // Pemilih Folder (Private v)
-                              PopupMenuButton<String>(
-                                color: panelColor,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                onSelected: (value) {
-                                  setState(() {
-                                    _selectedFolder = value;
-                                    _isSaved = false;
-                                  });
-                                  _debounce?.cancel();
-                                  _debounce = Timer(
-                                    const Duration(seconds: 1),
-                                    _saveDraft,
-                                  );
-                                },
-                                itemBuilder: (context) => _folders
-                                    .map(
-                                      (folder) => PopupMenuItem<String>(
-                                        value: folder,
-                                        child: Text(
-                                          folder,
-                                          style: TextStyle(color: primaryText),
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                                child: Container(
+                                // Area Teks Catatan
+                                Container(
+                                  width: double.infinity,
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
+                                    horizontal: 14,
+                                    vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: panelColor,
-                                    borderRadius: BorderRadius.circular(12),
+                                    color: hasBgImage
+                                        ? panelColor
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(16),
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.folder_outlined,
-                                        size: 18,
+                                  child: TextField(
+                                    controller: _contentController,
+                                    focusNode: _contentFocusNode,
+                                    maxLines: null,
+                                    cursorColor: primaryText,
+                                    style: TextStyle(
+                                      fontFamily: 'serif',
+                                      fontSize: 21,
+                                      height: 1.4,
+                                      fontWeight: _isBold
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                      fontStyle: _isItalic
+                                          ? FontStyle.italic
+                                          : FontStyle.normal,
+                                      decoration: _isUnderline
+                                          ? TextDecoration.underline
+                                          : TextDecoration.none,
+                                      decorationColor: primaryText,
+                                      color: primaryText,
+                                      shadows: shadowList,
+                                    ),
+                                    decoration: InputDecoration(
+                                      border: InputBorder.none,
+                                      isCollapsed: true,
+                                      hintText: 'Start writing...',
+                                      hintStyle: TextStyle(
+                                        fontFamily: 'serif',
+                                        fontSize: 21,
                                         color: secondaryText,
+                                        shadows: shadowList,
                                       ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        _selectedFolder,
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w500,
-                                          color: primaryText,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Icon(
-                                        Icons.keyboard_arrow_down,
-                                        size: 18,
-                                        color: secondaryText,
-                                      ),
-                                    ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        // 3. Bottom Formatting Toolbar
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: toolbarColor,
+                            border: Border(top: BorderSide(color: borderColor)),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              // B (Bold)
+                              GestureDetector(
+                                onTap: () => setState(() => _isBold = !_isBold),
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _isBold
+                                        ? activeControlColor
+                                        : inactiveControlColor,
+                                  ),
+                                  child: Text(
+                                    'B',
+                                    style: TextStyle(
+                                      fontFamily: 'serif',
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w700,
+                                      color: controlTextColor,
+                                    ),
                                   ),
                                 ),
                               ),
 
-                              const SizedBox(height: 22),
-
-                              // Area Teks Catatan
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: hasBgImage
-                                      ? panelColor
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: TextField(
-                                  controller: _contentController,
-                                  maxLines: null,
-                                  cursorColor: primaryText,
-                                  style: TextStyle(
-                                    fontFamily: 'serif',
-                                    fontSize: 21,
-                                    height: 1.4,
-                                    fontWeight: _isBold
-                                        ? FontWeight.w700
-                                        : FontWeight.w400,
-                                    fontStyle: _isItalic
-                                        ? FontStyle.italic
-                                        : FontStyle.normal,
-                                    decoration: _isUnderline
-                                        ? TextDecoration.underline
-                                        : TextDecoration.none,
-                                    decorationColor: primaryText,
-                                    color: primaryText,
-                                    shadows: shadowList,
+                              // I (Italic)
+                              GestureDetector(
+                                onTap: () =>
+                                    setState(() => _isItalic = !_isItalic),
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _isItalic
+                                        ? activeControlColor
+                                        : inactiveControlColor,
                                   ),
-                                  decoration: InputDecoration(
-                                    border: InputBorder.none,
-                                    isCollapsed: true,
-                                    hintText: 'Start writing...',
-                                    hintStyle: TextStyle(
+                                  child: Text(
+                                    'I',
+                                    style: TextStyle(
                                       fontFamily: 'serif',
-                                      fontSize: 21,
-                                      color: secondaryText,
-                                      shadows: shadowList,
+                                      fontSize: 17,
+                                      fontStyle: FontStyle.italic,
+                                      fontWeight: FontWeight.w600,
+                                      color: controlTextColor,
                                     ),
+                                  ),
+                                ),
+                              ),
+
+                              // U (Underline)
+                              GestureDetector(
+                                onTap: () => setState(
+                                  () => _isUnderline = !_isUnderline,
+                                ),
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _isUnderline
+                                        ? activeControlColor
+                                        : inactiveControlColor,
+                                  ),
+                                  child: Text(
+                                    'U',
+                                    style: TextStyle(
+                                      fontFamily: 'serif',
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w600,
+                                      decoration: TextDecoration.underline,
+                                      decorationColor: controlTextColor,
+                                      color: controlTextColor,
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                              // Align / Paragraph
+                              GestureDetector(
+                                onTap: () => setState(() {
+                                  _activeFormatIndex = _activeFormatIndex == 3
+                                      ? -1
+                                      : 3;
+                                }),
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _activeFormatIndex == 3
+                                        ? activeControlColor
+                                        : inactiveControlColor,
+                                  ),
+                                  child: Icon(
+                                    Icons.format_align_center,
+                                    size: 20,
+                                    color: controlIconColor,
+                                  ),
+                                ),
+                              ),
+
+                              // Bullet List
+                              GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _activeFormatIndex = _activeFormatIndex == 4
+                                        ? -1
+                                        : 4;
+                                    _contentController.text =
+                                        '${_contentController.text}\n• ';
+                                    _contentController
+                                        .selection = TextSelection.fromPosition(
+                                      TextPosition(
+                                        offset: _contentController.text.length,
+                                      ),
+                                    );
+                                  });
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _activeFormatIndex == 4
+                                        ? activeControlColor
+                                        : inactiveControlColor,
+                                  ),
+                                  child: Icon(
+                                    Icons.format_list_bulleted,
+                                    size: 20,
+                                    color: controlIconColor,
+                                  ),
+                                ),
+                              ),
+
+                              // Checklist
+                              GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _activeFormatIndex = _activeFormatIndex == 5
+                                        ? -1
+                                        : 5;
+                                    _contentController.text =
+                                        '${_contentController.text}\n☐ ';
+                                    _contentController
+                                        .selection = TextSelection.fromPosition(
+                                      TextPosition(
+                                        offset: _contentController.text.length,
+                                      ),
+                                    );
+                                  });
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _activeFormatIndex == 5
+                                        ? activeControlColor
+                                        : inactiveControlColor,
+                                  ),
+                                  child: Icon(
+                                    Icons.checklist,
+                                    size: 20,
+                                    color: controlIconColor,
+                                  ),
+                                ),
+                              ),
+
+                              // Image
+                              GestureDetector(
+                                onTap: () {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Sisipkan gambar ke catatan',
+                                      ),
+                                      duration: Duration(milliseconds: 700),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: inactiveControlColor,
+                                  ),
+                                  child: Icon(
+                                    Icons.image_outlined,
+                                    size: 20,
+                                    color: controlIconColor,
                                   ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ),
-
-                      // 3. Bottom Formatting Toolbar
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: toolbarColor,
-                          border: Border(top: BorderSide(color: borderColor)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            // B (Bold)
-                            GestureDetector(
-                              onTap: () => setState(() => _isBold = !_isBold),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _isBold
-                                      ? activeControlColor
-                                      : inactiveControlColor,
-                                ),
-                                child: Text(
-                                  'B',
-                                  style: TextStyle(
-                                    fontFamily: 'serif',
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: controlTextColor,
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                            // I (Italic)
-                            GestureDetector(
-                              onTap: () =>
-                                  setState(() => _isItalic = !_isItalic),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _isItalic
-                                      ? activeControlColor
-                                      : inactiveControlColor,
-                                ),
-                                child: Text(
-                                  'I',
-                                  style: TextStyle(
-                                    fontFamily: 'serif',
-                                    fontSize: 17,
-                                    fontStyle: FontStyle.italic,
-                                    fontWeight: FontWeight.w600,
-                                    color: controlTextColor,
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                            // U (Underline)
-                            GestureDetector(
-                              onTap: () =>
-                                  setState(() => _isUnderline = !_isUnderline),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _isUnderline
-                                      ? activeControlColor
-                                      : inactiveControlColor,
-                                ),
-                                child: Text(
-                                  'U',
-                                  style: TextStyle(
-                                    fontFamily: 'serif',
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w600,
-                                    decoration: TextDecoration.underline,
-                                    decorationColor: controlTextColor,
-                                    color: controlTextColor,
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                            // Align / Paragraph
-                            GestureDetector(
-                              onTap: () => setState(() {
-                                _activeFormatIndex = _activeFormatIndex == 3
-                                    ? -1
-                                    : 3;
-                              }),
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _activeFormatIndex == 3
-                                      ? activeControlColor
-                                      : inactiveControlColor,
-                                ),
-                                child: Icon(
-                                  Icons.format_align_center,
-                                  size: 20,
-                                  color: controlIconColor,
-                                ),
-                              ),
-                            ),
-
-                            // Bullet List
-                            GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _activeFormatIndex = _activeFormatIndex == 4
-                                      ? -1
-                                      : 4;
-                                  _contentController.text =
-                                      '${_contentController.text}\n• ';
-                                  _contentController
-                                      .selection = TextSelection.fromPosition(
-                                    TextPosition(
-                                      offset: _contentController.text.length,
-                                    ),
-                                  );
-                                });
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _activeFormatIndex == 4
-                                      ? activeControlColor
-                                      : inactiveControlColor,
-                                ),
-                                child: Icon(
-                                  Icons.format_list_bulleted,
-                                  size: 20,
-                                  color: controlIconColor,
-                                ),
-                              ),
-                            ),
-
-                            // Checklist
-                            GestureDetector(
-                              onTap: () {
-                                setState(() {
-                                  _activeFormatIndex = _activeFormatIndex == 5
-                                      ? -1
-                                      : 5;
-                                  _contentController.text =
-                                      '${_contentController.text}\n☐ ';
-                                  _contentController
-                                      .selection = TextSelection.fromPosition(
-                                    TextPosition(
-                                      offset: _contentController.text.length,
-                                    ),
-                                  );
-                                });
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _activeFormatIndex == 5
-                                      ? activeControlColor
-                                      : inactiveControlColor,
-                                ),
-                                child: Icon(
-                                  Icons.checklist,
-                                  size: 20,
-                                  color: controlIconColor,
-                                ),
-                              ),
-                            ),
-
-                            // Image
-                            GestureDetector(
-                              onTap: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Sisipkan gambar ke catatan'),
-                                    duration: Duration(milliseconds: 700),
-                                  ),
-                                );
-                              },
-                              child: Container(
-                                width: 44,
-                                height: 44,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: inactiveControlColor,
-                                ),
-                                child: Icon(
-                                  Icons.image_outlined,
-                                  size: 20,
-                                  color: controlIconColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -824,6 +1021,7 @@ enum _EditorMenuAction {
   markSaved,
 }
 
+/// Nilai yang dikembalikan ke pustaka saat rute editor ditutup.
 class NoteEditorResult {
   final String title;
   final String content;

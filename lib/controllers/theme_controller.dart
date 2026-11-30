@@ -3,11 +3,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+/// State tema dan wallpaper global dalam memori; keduanya tidak disimpan permanen.
 class ThemeController {
   ThemeController._();
 
   static final ThemeController instance = ThemeController._();
 
+  // UI mendengarkan nilai ini agar tampilan segera diperbarui.
   final ValueNotifier<ThemeMode> themeMode = ValueNotifier<ThemeMode>(
     ThemeMode.system,
   );

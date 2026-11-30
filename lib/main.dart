@@ -14,6 +14,7 @@ class PrivateNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = ThemeController.instance;
 
+    // Bangun ulang MaterialApp saat mode tema global berubah.
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: controller.themeMode,
       builder: (context, mode, _) {
