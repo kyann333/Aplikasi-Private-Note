@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'halaman_editor_catatan.dart';
 
+import '../widgets/theme_picker_sheet.dart'; // ini manggel mekanisme latar belkang tema
+
 class HalamanBerandaScreen extends StatefulWidget {
   const HalamanBerandaScreen({super.key});
 
@@ -71,6 +73,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = colors.onSurface;
     const topIcons = [
       Icons.tune,
       Icons.lock_outline,
@@ -80,12 +86,12 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     ];
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0908),
+      backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
         children: [
-          const Positioned.fill(
+          Positioned.fill(
             child: IgnorePointer(
-              child: CustomPaint(painter: _StarDustPainter()),
+              child: CustomPaint(painter: _StarDustPainter(isDark: isDark)),
             ),
           ),
           SafeArea(
@@ -103,11 +109,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF141210)
-                              .withValues(alpha: 0.92),
+                          color: colors.surface.withValues(alpha: 0.92),
                           borderRadius: BorderRadius.circular(36),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
+                            color: colors.outline.withValues(alpha: 0.2),
                           ),
                         ),
                         child: Row(
@@ -116,6 +121,11 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                             final isSelected = selectedTopIndex == index;
                             return GestureDetector(
                               onTap: () {
+                                if (index == 0) {
+                                  showThemePickerSheet(context);
+                                  return;
+                                }
+
                                 setState(() {
                                   selectedTopIndex = isSelected ? -1 : index;
                                 });
@@ -137,14 +147,14 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                   color: isSelected
                                       ? const Color(0xFFC9A882)
                                             .withValues(alpha: 0.25)
-                                      : const Color(0xFF23201D),
+                                      : colors.surface,
                                 ),
                                 child: Icon(
                                   topIcons[index],
                                   size: 20,
                                   color: isSelected
                                       ? const Color(0xFFD6B895)
-                                      : const Color(0xFFB8B2AA),
+                                      : onSurface.withValues(alpha: 0.7),
                                 ),
                               ),
                             );
@@ -170,18 +180,17 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                     fontSize: 12,
                                     letterSpacing: 1.6,
                                     fontWeight: FontWeight.w600,
-                                    color: Colors.white.withValues(alpha: 0.45),
+                                    color: onSurface.withValues(alpha: 0.55),
                                   ),
                                 ),
                                 const SizedBox(height: 6),
-                                const Text(
+                                Text(
                                   'Note Terbaru',
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 30,
                                     fontWeight: FontWeight.w700,
-                                    color: Color(0xFFF6F3EE),
                                     letterSpacing: -0.5,
-                                  ),
+                                  ).copyWith(color: onSurface),
                                 ),
                               ],
                             ),
@@ -189,10 +198,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                           Container(
                             padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF161412),
+                              color: colors.surface,
                               borderRadius: BorderRadius.circular(24),
                               border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.08),
+                                color: colors.outline.withValues(alpha: 0.2),
                               ),
                             ),
                             child: Row(
@@ -215,9 +224,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       size: 18,
                                       color: isListView
                                           ? const Color(0xFF14110E)
-                                          : Colors.white.withValues(
-                                              alpha: 0.75,
-                                            ),
+                                          : onSurface.withValues(alpha: 0.75),
                                     ),
                                   ),
                                 ),
@@ -239,9 +246,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       size: 18,
                                       color: !isListView
                                           ? const Color(0xFF14110E)
-                                          : Colors.white.withValues(
-                                              alpha: 0.75,
-                                            ),
+                                          : onSurface.withValues(alpha: 0.75),
                                     ),
                                   ),
                                 ),
@@ -265,12 +270,11 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                   width: double.infinity,
                                   padding: const EdgeInsets.all(20),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF151311)
-                                        .withValues(alpha: 0.95),
+                                    color: colors.surface,
                                     borderRadius: BorderRadius.circular(24),
                                     border: Border.all(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.07,
+                                      color: colors.outline.withValues(
+                                        alpha: 0.2,
                                       ),
                                     ),
                                   ),
@@ -292,10 +296,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                           Expanded(
                                             child: Text(
                                               note.title,
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 18,
                                                 fontWeight: FontWeight.w600,
-                                                color: Color(0xFFF3EFEA),
+                                                color: onSurface,
                                               ),
                                             ),
                                           ),
@@ -305,7 +309,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                               child: Icon(
                                                 Icons.push_pin,
                                                 size: 17,
-                                                color: Colors.white.withValues(
+                                                color: onSurface.withValues(
                                                   alpha: 0.65,
                                                 ),
                                               ),
@@ -315,7 +319,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                           Icon(
                                             Icons.more_vert,
                                             size: 20,
-                                            color: Colors.white.withValues(
+                                            color: onSurface.withValues(
                                               alpha: 0.7,
                                             ),
                                           ),
@@ -327,7 +331,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                         style: TextStyle(
                                           fontSize: 15.5,
                                           height: 1.45,
-                                          color: Colors.white.withValues(
+                                          color: onSurface.withValues(
                                             alpha: 0.78,
                                           ),
                                         ),
@@ -344,7 +348,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                               vertical: 6,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: const Color(0xFF26221E),
+                                              color: colors.surface,
                                               borderRadius:
                                                   BorderRadius.circular(12),
                                             ),
@@ -355,10 +359,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                   Icon(
                                                     Icons.folder_outlined,
                                                     size: 14,
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: 0.75,
-                                                        ),
+                                                    color: onSurface.withValues(
+                                                      alpha: 0.75,
+                                                    ),
                                                   ),
                                                   const SizedBox(width: 6),
                                                 ],
@@ -367,10 +370,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                   style: TextStyle(
                                                     fontSize: 13,
                                                     fontWeight: FontWeight.w500,
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: 0.85,
-                                                        ),
+                                                    color: onSurface.withValues(
+                                                      alpha: 0.85,
+                                                    ),
                                                   ),
                                                 ),
                                               ],
@@ -384,7 +386,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                           Icon(
                                             Icons.access_time,
                                             size: 14,
-                                            color: Colors.white.withValues(
+                                            color: onSurface.withValues(
                                               alpha: 0.5,
                                             ),
                                           ),
@@ -393,7 +395,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                             note.timeAgo,
                                             style: TextStyle(
                                               fontSize: 13.5,
-                                              color: Colors.white.withValues(
+                                              color: onSurface.withValues(
                                                 alpha: 0.55,
                                               ),
                                             ),
@@ -424,11 +426,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                             return Container(
                               padding: const EdgeInsets.all(16),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF151311)
-                                    .withValues(alpha: 0.95),
+                                color: colors.surface,
                                 borderRadius: BorderRadius.circular(22),
                                 border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.07),
+                                  color: colors.outline.withValues(alpha: 0.2),
                                 ),
                               ),
                               child: Column(
@@ -450,10 +451,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                           note.title,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 15,
                                             fontWeight: FontWeight.w600,
-                                            color: Color(0xFFF3EFEA),
+                                            color: onSurface,
                                           ),
                                         ),
                                       ),
@@ -468,7 +469,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       style: TextStyle(
                                         fontSize: 13.5,
                                         height: 1.4,
-                                        color: Colors.white.withValues(
+                                        color: onSurface.withValues(
                                           alpha: 0.75,
                                         ),
                                       ),
@@ -479,9 +480,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                     note.timeAgo,
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: Colors.white.withValues(
-                                        alpha: 0.5,
-                                      ),
+                                      color: onSurface.withValues(alpha: 0.5),
                                     ),
                                   ),
                                 ],
@@ -506,9 +505,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             width: 54,
             height: 54,
             decoration: BoxDecoration(
-              color: const Color(0xFF1A1715),
+              color: colors.surface,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+              border: Border.all(color: colors.outline.withValues(alpha: 0.25)),
             ),
             child: IconButton(
               icon: const Icon(Icons.mic_none, color: Color(0xFFC9A882)),
@@ -527,12 +526,12 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             width: 56,
             height: 56,
             decoration: BoxDecoration(
-              color: const Color(0xFF1F1C19),
+              color: colors.surface,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              border: Border.all(color: colors.outline.withValues(alpha: 0.3)),
             ),
             child: IconButton(
-              icon: const Icon(Icons.add, color: Color(0xFFF3EFEA), size: 26),
+              icon: Icon(Icons.add, color: onSurface, size: 26),
               onPressed: () async {
                 final result = await Navigator.push<Map<String, String>>(
                   context,
@@ -582,10 +581,14 @@ class NoteItem {
 }
 
 class _StarDustPainter extends CustomPainter {
-  const _StarDustPainter();
+  const _StarDustPainter({required this.isDark});
+
+  final bool isDark;
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (!isDark) return;
+
     final random = Random(42);
     for (int i = 0; i < 85; i++) {
       final dx = random.nextDouble() * size.width;
@@ -600,5 +603,6 @@ class _StarDustPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _StarDustPainter oldDelegate) =>
+      isDark != oldDelegate.isDark;
 }

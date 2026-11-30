@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:privatenote_rmf_pab1_project/controllers/theme_controller.dart';
 import 'package:privatenote_rmf_pab1_project/screens/halaman_beranda.dart';
-import 'package:privatenote_rmf_pab1_project/screens/halaman_editor_catatan.dart';
+import 'package:privatenote_rmf_pab1_project/theme/app_theme.dart';
 
 void main() {
   runApp(const PrivateNote());
@@ -9,19 +10,22 @@ void main() {
 class PrivateNote extends StatelessWidget {
   const PrivateNote({super.key});
 
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Private Note',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: Colors.grey,
-        fontFamily: 'Roboto'
-      ),
-      home: const HalamanBerandaScreen(),
-      // home: const HalamanEditorScreen(),
+    final controller = ThemeController.instance;
+
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: controller.themeMode,
+      builder: (context, mode, _) {
+        return MaterialApp(
+          title: 'Private Note',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: mode,
+          home: const HalamanBerandaScreen(),
+        );
+      },
     );
   }
 }
