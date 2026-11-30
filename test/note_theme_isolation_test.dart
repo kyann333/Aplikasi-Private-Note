@@ -30,6 +30,10 @@ void main() {
     await tester.pumpWidget(const PrivateNote());
     await tester.pumpAndSettle();
 
+    expect(
+      tester.widget<Text>(find.text('judul note 1')).style?.color,
+      const Color(0xFFF3EFEA),
+    );
     await tester.tap(find.text('judul note 1'));
     await tester.pumpAndSettle();
     expect(_editorBackground(tester), const Color(0xFF070707));
@@ -43,6 +47,10 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.text('judul note 1')).style?.color,
+      const Color(0xFF24211D),
+    );
     await tester.tap(find.text('judul note 1'));
     await tester.pumpAndSettle();
     expect(_editorBackground(tester), const Color(0xFFF8F9FA));
@@ -52,5 +60,12 @@ void main() {
     await tester.tap(find.text('judul note 2'));
     await tester.pumpAndSettle();
     expect(_editorBackground(tester), const Color(0xFF070707));
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.text('judul note 2')).style?.color,
+      const Color(0xFFF3EFEA),
+    );
   });
 }
