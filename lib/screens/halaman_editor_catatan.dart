@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class HalamanEditorScreen extends StatefulWidget {
   final String initialTitle;
@@ -7,9 +9,9 @@ class HalamanEditorScreen extends StatefulWidget {
 
   const HalamanEditorScreen({
     super.key,
-    this.initialTitle = 'judul note',
+    this.initialTitle = '',
     this.initialContent =
-        'deskripsi atau content note.',
+        '',
     this.initialFolder = 'Private',
   });
 
@@ -27,6 +29,10 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
   bool _isItalic = false;
   bool _isUnderline = false;
   int _activeFormatIndex = -1;
+  Timer? _debounce;
+  static const _kDraftTitle = 'draft_title';
+  static const _kDraftContent = 'draft_content';
+  static const _kDraftFolder = 'draft_folder';
 
   final List<String> _folders = ['Private', 'Research', 'Personal', 'Work'];
 
@@ -37,20 +43,56 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
     _titleController = TextEditingController(text: widget.initialTitle);
     _contentController = TextEditingController(text: widget.initialContent);
 
+    _loadDraft();
+
     _titleController.addListener(_onTextChanged);
     _contentController.addListener(_onTextChanged);
   }
 
+  Future<void> _loadDraft() async {
+    // Hanya muat draf kalau editor dibuka kosong (catatan baru)
+    if (widget.initialTitle.isNotEmpty || widget.initialContent.isNotEmpty) {
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final title = prefs.getString(_kDraftTitle) ?? '';
+    final content = prefs.getString(_kDraftContent) ?? '';
+    final folder = prefs.getString(_kDraftFolder) ?? widget.initialFolder;
+    if (!mounted) return;
+    setState(() {
+      _titleController.text = title;
+      _contentController.text = content;
+      _selectedFolder = folder;
+      _isSaved = true;
+    });
+  }
+
+  Future<void> _saveDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDraftTitle, _titleController.text);
+    await prefs.setString(_kDraftContent, _contentController.text);
+    await prefs.setString(_kDraftFolder, _selectedFolder);
+    if (!mounted) return;
+    setState(() => _isSaved = true);
+  }
+  Future<void> _clearDraft() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.remove(_kDraftTitle);
+  await prefs.remove(_kDraftContent);
+  await prefs.remove(_kDraftFolder);
+}
+
   void _onTextChanged() {
     if (_isSaved) {
-      setState(() {
-        _isSaved = false;
-      });
+      setState(() => _isSaved = false);
     }
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(seconds: 1), _saveDraft);
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _titleController.dispose();
     _contentController.dispose();
     super.dispose();
@@ -74,7 +116,22 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                       color: Color(0xFFF3EFEA),
                       size: 24,
                     ),
-                    onPressed: () => Navigator.pop(context),
+                     onPressed: () async {
+                        _debounce?.cancel();
+                        final title = _titleController.text.trim();
+                        final content = _contentController.text.trim();
+                        await _clearDraft();
+                        if (!context.mounted) return;
+                        if (title.isEmpty && content.isEmpty) {
+                          Navigator.pop(context);
+                          return;
+                        }
+                        Navigator.pop(context, {
+                          'title': title.isEmpty ? 'Tanpa judul' : title,
+                          'content': content,
+                          'folder': _selectedFolder,
+                        });
+                      },
                   ),
                   const SizedBox(width: 6),
                   Icon(
@@ -189,13 +246,16 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      onSelected: (value) {
-                        setState(() {
-                          _selectedFolder = value;
-                          _isSaved = false;
-                        });
-                      },
-                      itemBuilder: (context) => _folders
+                     onSelected: (value) {
+                          setState(() {
+                            _selectedFolder = value;
+                            _isSaved = false;
+                          });
+                          _debounce?.cancel();
+                          _debounce = Timer(const Duration(seconds: 1), _saveDraft);
+                        },
+
+                       itemBuilder: (context) => _folders
                           .map(
                             (folder) => PopupMenuItem<String>(
                               value: folder,

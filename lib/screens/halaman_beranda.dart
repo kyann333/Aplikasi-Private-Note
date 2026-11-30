@@ -483,14 +483,28 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
             ),
             child: IconButton(
               icon: const Icon(Icons.add, color: Color(0xFFF3EFEA), size: 26),
-                 onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const HalamanEditorScreen(),
-                    ),
-                  );
-                },
+                     onPressed: () async {
+                    final result = await Navigator.push<Map<String, String>>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => const HalamanEditorScreen(),
+                      ),
+                    );
+                    if (result == null) return;
+                    setState(() {
+                      _notes.insert(
+                        0,
+                        NoteItem(
+                          title: result['title']!,
+                          content: result['content']!,
+                          tags: [result['folder']!],
+                          timeAgo: 'Just now',
+                          dotColor: const Color(0xFFC9A882),
+                          isPinned: false,
+                        ),
+                      );
+                    });
+                  },
             ),
           ),
         ],
