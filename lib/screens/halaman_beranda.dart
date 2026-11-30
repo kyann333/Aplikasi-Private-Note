@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import '../controllers/theme_controller.dart';
 import '../widgets/theme_picker_sheet.dart'; // ini manggel mekanisme latar belkang tema
@@ -21,6 +24,11 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
+  final SpeechToText _speechToText = SpeechToText();
+  bool _speechEnabled = false;
+  bool _isListening = false;
+  bool _isInitializingSpeech = false;
+  bool _speechErrorShown = false;
 
   final List<NoteItem> _notes = [
     NoteItem(
@@ -63,6 +71,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
   @override
   void dispose() {
+    if (_speechEnabled) unawaited(_speechToText.cancel());
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -70,6 +79,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
   void _closeOrClearSearch() {
     if (_searchController.text.isNotEmpty) {
+      _cancelSpeechSearch();
       _searchController.clear();
       setState(() => _searchQuery = '');
       FocusScope.of(context).requestFocus(_searchFocusNode);
@@ -80,11 +90,118 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   }
 
   void _exitSearch() {
+    _cancelSpeechSearch();
     setState(() {
       _isSearching = false;
       _searchQuery = '';
     });
     _searchController.clear();
+  }
+
+  Future<void> _toggleSpeechSearch() async {
+    if (_isListening) {
+      await _speechToText.stop();
+      if (mounted) setState(() => _isListening = false);
+      return;
+    }
+    if (_isInitializingSpeech || !_isSearching) return;
+
+    _isInitializingSpeech = true;
+    _speechErrorShown = false;
+    try {
+      if (!_speechEnabled) {
+        _speechEnabled = await _speechToText.initialize(
+          onStatus: _handleSpeechStatus,
+          onError: _handleSpeechError,
+        );
+      }
+      if (!mounted || !_isSearching) {
+        if (_speechEnabled) await _speechToText.cancel();
+        return;
+      }
+      if (!_speechEnabled) {
+        _showSpeechSearchUnavailable();
+        return;
+      }
+
+      final locales = await _speechToText.locales();
+      if (!mounted || !_isSearching) {
+        await _speechToText.cancel();
+        return;
+      }
+      String? indonesianLocale;
+      for (final locale in locales) {
+        final normalizedLocale = locale.localeId
+            .replaceAll('-', '_')
+            .toLowerCase();
+        if (normalizedLocale == 'id_id') {
+          indonesianLocale = locale.localeId;
+          break;
+        }
+        if (indonesianLocale == null &&
+            (normalizedLocale == 'id' || normalizedLocale.startsWith('id_'))) {
+          indonesianLocale = locale.localeId;
+        }
+      }
+
+      await _speechToText.listen(
+        onResult: (result) {
+          if (!mounted || !_isSearching) return;
+          final recognizedText = result.recognizedWords;
+          _searchController.value = TextEditingValue(
+            text: recognizedText,
+            selection: TextSelection.collapsed(offset: recognizedText.length),
+          );
+          setState(() => _searchQuery = recognizedText);
+        },
+        listenOptions: SpeechListenOptions(
+          localeId: indonesianLocale,
+          listenMode: ListenMode.search,
+          partialResults: true,
+          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 3),
+        ),
+      );
+      if (mounted) setState(() => _isListening = _speechToText.isListening);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isListening = false);
+        _showSpeechSearchUnavailable();
+      }
+    } finally {
+      _isInitializingSpeech = false;
+    }
+  }
+
+  void _handleSpeechStatus(String status) {
+    if (!mounted) return;
+    setState(() => _isListening = status == 'listening');
+  }
+
+  void _handleSpeechError(SpeechRecognitionError error) {
+    if (!mounted) return;
+    setState(() => _isListening = false);
+    _showSpeechSearchUnavailable();
+  }
+
+  void _showSpeechSearchUnavailable() {
+    if (!mounted || _speechErrorShown) return;
+    _speechErrorShown = true;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Izin mikrofon ditolak atau fitur suara tidak tersedia',
+          ),
+          duration: Duration(seconds: 2),
+        ),
+      );
+  }
+
+  void _cancelSpeechSearch() {
+    if (_speechEnabled) unawaited(_speechToText.cancel());
+    _isListening = false;
   }
 
   Future<void> _openNote(NoteItem note) async {
@@ -253,6 +370,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                               autofocus: true,
                                               textInputAction:
                                                   TextInputAction.search,
+                                              onChanged: (value) => setState(
+                                                () => _searchQuery = value,
+                                              ),
                                               style: TextStyle(
                                                 color: onSurface,
                                                 fontSize: 15,
@@ -272,14 +392,32 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                       horizontal: 8,
                                                     ),
                                               ),
-                                              onChanged: (value) => setState(
-                                                () => _searchQuery = value,
-                                              ),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: _isListening
+                                                ? 'Hentikan pencarian suara'
+                                                : 'Cari dengan suara',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: _toggleSpeechSearch,
+                                            icon: Icon(
+                                              _isListening
+                                                  ? Icons.stop_circle
+                                                  : Icons.mic_none,
+                                              size: 21,
+                                              color: _isListening
+                                                  ? const Color(0xFFC9A882)
+                                                  : onSurface.withValues(
+                                                      alpha: 0.75,
+                                                    ),
                                             ),
                                           ),
                                           IconButton(
                                             tooltip:
                                                 'Hapus atau tutup pencarian',
+                                            visualDensity:
+                                                VisualDensity.compact,
                                             onPressed: _closeOrClearSearch,
                                             icon: Icon(
                                               Icons.close,

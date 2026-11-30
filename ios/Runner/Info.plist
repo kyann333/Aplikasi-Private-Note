@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Mikrofon digunakan untuk mencari catatan dengan perintah suara.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Pengenalan suara digunakan untuk mengubah ucapan menjadi kata pencarian catatan.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
