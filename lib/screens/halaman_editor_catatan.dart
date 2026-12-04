@@ -11,6 +11,7 @@ class HalamanEditorScreen extends StatefulWidget {
   final String initialContent;
   final String initialFolder;
   final bool isEditing;
+  final bool initialIsPrivate;
   final Uint8List? initialBackgroundImageBytes;
   final ThemeMode initialAppearanceMode;
 
@@ -20,6 +21,7 @@ class HalamanEditorScreen extends StatefulWidget {
     this.initialContent = '',
     this.initialFolder = 'Private',
     this.isEditing = false,
+    this.initialIsPrivate = false,
     this.initialBackgroundImageBytes,
     this.initialAppearanceMode = ThemeMode.system,
   });
@@ -37,6 +39,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
   late TextEditingValue _lastContentValue;
 
   String _selectedFolder = 'Private';
+  late bool _isPrivate;
   // State tampilan per catatan dikembalikan ke pustaka, bukan disimpan di sini.
   late final ValueNotifier<Uint8List?> _backgroundImageBytes;
   late final ValueNotifier<ThemeMode> _appearanceMode;
@@ -66,6 +69,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
   void initState() {
     super.initState();
     _selectedFolder = widget.initialFolder;
+    _isPrivate = widget.initialIsPrivate;
     _backgroundImageBytes = ValueNotifier<Uint8List?>(
       widget.initialBackgroundImageBytes,
     );
@@ -363,6 +367,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                                           : title,
                                       content: content,
                                       folder: _selectedFolder,
+                                      isPrivate: _isPrivate,
                                       backgroundImageBytes: imageBytes,
                                       appearanceMode: appearanceMode,
                                     ),
@@ -500,6 +505,9 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                                   } else if (action ==
                                       _EditorMenuAction.removeBackground) {
                                     _backgroundImageBytes.value = null;
+                                  } else if (action ==
+                                      _EditorMenuAction.togglePrivate) {
+                                    setState(() => _isPrivate = !_isPrivate);
                                   } else {
                                     setState(() {
                                       _isSaved = true;
@@ -558,6 +566,26 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                                           appearanceMode == ThemeMode.system,
                                     ),
                                     const PopupMenuDivider(),
+                                    PopupMenuItem(
+                                      value: _EditorMenuAction.togglePrivate,
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            _isPrivate
+                                                ? Icons.lock_open_outlined
+                                                : Icons.lock_outline,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              _isPrivate
+                                                  ? 'Pindahkan ke catatan biasa'
+                                                  : 'Pindahkan ke catatan privat',
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                     PopupMenuItem(
                                       value: _EditorMenuAction.changeBackground,
                                       child: Row(
@@ -1018,6 +1046,7 @@ enum _EditorMenuAction {
   setSystemTheme,
   changeBackground,
   removeBackground,
+  togglePrivate,
   markSaved,
 }
 
@@ -1028,6 +1057,7 @@ class NoteEditorResult {
   final String folder;
   final Uint8List? backgroundImageBytes;
   final ThemeMode appearanceMode;
+  final bool isPrivate;
 
   const NoteEditorResult({
     required this.title,
@@ -1035,5 +1065,6 @@ class NoteEditorResult {
     required this.folder,
     required this.backgroundImageBytes,
     required this.appearanceMode,
+    required this.isPrivate,
   });
 }
