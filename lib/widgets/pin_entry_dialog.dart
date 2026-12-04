@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Dialog PIN enam digit yang dapat dipakai untuk verifikasi dan konfirmasi.
+/// Dialog PIN hingga sepuluh digit yang dapat dipakai untuk verifikasi dan konfirmasi.
 Future<String?> showPinEntryDialog(
   BuildContext context, {
   required String title,
@@ -47,8 +47,8 @@ class _PinEntryDialogState extends State<_PinEntryDialog> {
   void _submit() {
     if (_isSubmitting) return;
     final pin = _controller.text;
-    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
-      setState(() => _error = 'Masukkan seluruh 6 angka PIN.');
+    if (!RegExp(r'^\d{1,10}$').hasMatch(pin)) {
+      setState(() => _error = 'Masukkan PIN berupa 1–10 angka.');
       return;
     }
     _isSubmitting = true;
@@ -65,6 +65,11 @@ class _PinEntryDialogState extends State<_PinEntryDialog> {
           Text(widget.subtitle!, textAlign: TextAlign.center),
           const SizedBox(height: 16),
         ],
+        const Text(
+          'PIN maksimal 10 angka. Anda boleh menggunakan kurang dari 10 angka.',
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 12),
         TextField(
           controller: _controller,
           focusNode: _focusNode,
@@ -73,16 +78,16 @@ class _PinEntryDialogState extends State<_PinEntryDialog> {
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.done,
           textAlign: TextAlign.center,
-          maxLength: 6,
+          maxLength: 10,
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(6),
+            LengthLimitingTextInputFormatter(10),
           ],
           onChanged: (_) => setState(() => _error = null),
           onSubmitted: (_) => _submit(),
           decoration: InputDecoration(
-            hintText: '••••••',
-            counterText: '${_controller.text.length}/6',
+            hintText: '••••••••••',
+            counterText: '${_controller.text.length}/10',
             errorText: _error,
             border: const OutlineInputBorder(),
           ),

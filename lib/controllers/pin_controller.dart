@@ -27,10 +27,10 @@ class PinController {
     return prefs.containsKey(_saltKey) && prefs.containsKey(_hashKey);
   }
 
-  /// Memvalidasi format enam angka, lalu membandingkan hash masukan dengan
+  /// Memvalidasi PIN sepanjang 1–10 angka, lalu membandingkan hash masukan dengan
   /// hash yang tersimpan. Mengembalikan `false` jika PIN belum dibuat.
   Future<bool> verify(String pin) async {
-    if (!RegExp(r'^\d{6}$').hasMatch(pin)) return false;
+    if (!RegExp(r'^\d{1,10}$').hasMatch(pin)) return false;
     final prefs = await SharedPreferences.getInstance();
     final salt = prefs.getString(_saltKey);
     final expected = prefs.getString(_hashKey);
@@ -38,11 +38,11 @@ class PinController {
     return _hash(salt, pin) == expected;
   }
 
-  /// Membuat salt acak dan menyimpan hash dari PIN enam angka.
+  /// Membuat salt acak dan menyimpan hash dari PIN sepanjang 1–10 angka.
   /// PIN dalam bentuk aslinya tidak pernah ditulis ke penyimpanan.
   Future<void> setPin(String pin) async {
-    if (!RegExp(r'^\d{6}$').hasMatch(pin)) {
-      throw ArgumentError('PIN harus terdiri dari enam angka.');
+    if (!RegExp(r'^\d{1,10}$').hasMatch(pin)) {
+      throw ArgumentError('PIN harus terdiri dari 1–10 angka.');
     }
     final random = Random.secure();
     final salt = base64Url.encode(

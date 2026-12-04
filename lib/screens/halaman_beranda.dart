@@ -141,7 +141,6 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     final newPin = await showPinEntryDialog(
       context,
       title: alreadyConfigured ? 'Masukkan PIN baru' : 'Buat PIN baru',
-      subtitle: 'Gunakan enam angka.',
     );
     if (!mounted || newPin == null) return false;
     final confirmation = await showPinEntryDialog(
@@ -177,7 +176,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
         builder: (context) => AlertDialog(
           title: const Text('Buat PIN privat'),
           content: const Text(
-            'Buat PIN enam angka sebelum membuka catatan privat.',
+            'Buat PIN maksimal 10 angka sebelum membuka catatan privat. PIN boleh kurang dari 10 angka.',
           ),
           actions: [
             TextButton(
