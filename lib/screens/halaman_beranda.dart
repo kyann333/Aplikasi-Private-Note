@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../controllers/theme_controller.dart';
+import '../controllers/pin_controller.dart';
 import '../widgets/theme_picker_sheet.dart'; // ini manggel mekanisme latar belkang tema
+import '../widgets/pin_entry_dialog.dart';
 import 'halaman_editor_catatan.dart';
 
 class HalamanBerandaScreen extends StatefulWidget {
@@ -29,6 +33,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   bool _isListening = false;
   bool _isInitializingSpeech = false;
   bool _speechErrorShown = false;
+  static const _notesStorageKey = 'private_note_items_v1';
 
   final List<NoteItem> _notes = [
     NoteItem(
@@ -59,8 +64,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
   List<NoteItem> get _filteredNotes {
     final query = _searchQuery.trim().toLowerCase();
-    if (query.isEmpty) return _notes;
-    return _notes
+    final publicNotes = _notes.where((note) => !note.isPrivate);
+    if (query.isEmpty) return publicNotes.toList();
+    return publicNotes
         .where(
           (note) =>
               note.title.toLowerCase().contains(query) ||
@@ -75,6 +81,146 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotes();
+  }
+
+  Future<void> _loadNotes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getString(_notesStorageKey);
+    if (stored == null) {
+      await _saveNotes();
+      return;
+    }
+    try {
+      final decoded = jsonDecode(stored) as List<dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _notes
+          ..clear()
+          ..addAll(
+            decoded.map(
+              (item) => NoteItem.fromJson(item as Map<String, dynamic>),
+            ),
+          );
+      });
+    } catch (_) {
+      await prefs.remove(_notesStorageKey);
+    }
+  }
+
+  Future<void> _saveNotes() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _notesStorageKey,
+      jsonEncode(_notes.map((note) => note.toJson()).toList()),
+    );
+  }
+
+  Future<bool> _managePin([BuildContext? feedbackContext]) async {
+    final messenger = ScaffoldMessenger.of(feedbackContext ?? context);
+    final pinController = PinController.instance;
+    final alreadyConfigured = await pinController.hasPin;
+    if (alreadyConfigured) {
+      if (!mounted) return false;
+      final oldPin = await showPinEntryDialog(
+        context,
+        title: 'Verifikasi PIN lama',
+      );
+      if (!mounted || oldPin == null) return false;
+      if (!await pinController.verify(oldPin)) {
+        if (mounted) _showMessageIn(messenger, 'PIN lama salah.');
+        return false;
+      }
+    }
+    if (!mounted) return false;
+    final newPin = await showPinEntryDialog(
+      context,
+      title: alreadyConfigured ? 'Masukkan PIN baru' : 'Buat PIN baru',
+    );
+    if (!mounted || newPin == null) return false;
+    final confirmation = await showPinEntryDialog(
+      context,
+      title: 'Konfirmasi PIN baru',
+    );
+    if (!mounted || confirmation == null) return false;
+    if (newPin != confirmation) {
+      _showMessageIn(messenger, 'Konfirmasi PIN tidak cocok.');
+      return false;
+    }
+    await pinController.setPin(newPin);
+    if (mounted) _showMessageIn(messenger, 'PIN berhasil disimpan.');
+    return true;
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showMessageIn(ScaffoldMessengerState messenger, String message) {
+    if (!messenger.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openPrivateArea() async {
+    final pinController = PinController.instance;
+    if (!await pinController.hasPin) {
+      if (!mounted) return;
+      final create = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Buat PIN privat'),
+          content: const Text(
+            'Buat PIN maksimal 10 angka sebelum membuka catatan privat. PIN boleh kurang dari 10 angka.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Nanti'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Buat PIN'),
+            ),
+          ],
+        ),
+      );
+      if (create != true) return;
+      await _managePin();
+      if (!mounted || !await pinController.hasPin) return;
+    }
+    if (!mounted) return;
+    final pin = await showPinEntryDialog(
+      context,
+      title: 'Buka catatan privat',
+      submitLabel: 'Buka',
+    );
+    if (!mounted || pin == null) return;
+    if (!await pinController.verify(pin)) {
+      if (mounted) _showMessage('PIN salah. Coba lagi.');
+      return;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 320),
+        pageBuilder: (_, animation, _) => FadeTransition(
+          opacity: animation,
+          child: _PrivateNotesScreen(
+            notes: () => _notes.where((note) => note.isPrivate).toList(),
+            onOpen: _openNote,
+            onChangePin: (feedbackContext) async {
+              await _managePin(feedbackContext);
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   void _closeOrClearSearch() {
@@ -216,6 +362,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
           initialFolder: note.tags.isNotEmpty ? note.tags.first : 'Private',
           initialBackgroundImageBytes: note.backgroundImageBytes,
           initialAppearanceMode: note.appearanceMode,
+          initialIsPrivate: note.isPrivate,
         ),
       ),
     );
@@ -232,8 +379,41 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
         isPinned: note.isPinned,
         backgroundImageBytes: result.backgroundImageBytes,
         appearanceMode: result.appearanceMode,
+        id: note.id,
+        isPrivate: result.isPrivate,
       );
     });
+    await _saveNotes();
+  }
+
+  Future<void> _moveNoteToPrivate(NoteItem note) async {
+    if (note.isPrivate) return;
+
+    final pinController = PinController.instance;
+    if (!await pinController.hasPin) {
+      if (!mounted) return;
+      final pinCreated = await _managePin();
+      if (!pinCreated) return;
+    }
+
+    final index = _notes.indexWhere((item) => item.id == note.id);
+    if (index == -1) return;
+    setState(() {
+      _notes[index] = NoteItem(
+        id: note.id,
+        title: note.title,
+        content: note.content,
+        tags: note.tags,
+        timeAgo: 'Just now',
+        dotColor: note.dotColor,
+        isPinned: note.isPinned,
+        backgroundImageBytes: note.backgroundImageBytes,
+        appearanceMode: note.appearanceMode,
+        isPrivate: true,
+      );
+    });
+    await _saveNotes();
+    if (mounted) _showMessage('Catatan berhasil dipindahkan ke Privat.');
   }
 
   bool _isDarkForNote(NoteItem note, BuildContext context) {
@@ -435,6 +615,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                     onTap: () {
                                       if (index == 0) {
                                         showThemePickerSheet(context);
+                                        return;
+                                      }
+                                      if (index == 1) {
+                                        _openPrivateArea();
                                         return;
                                       }
                                       if (index == 2) {
@@ -708,11 +892,28 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                   ),
                                                   const SizedBox(width: 12),
                                                 ],
-                                                Icon(
-                                                  Icons.more_vert,
-                                                  size: 20,
-                                                  color: noteForeground
-                                                      .withValues(alpha: 0.7),
+                                                PopupMenuButton<String>(
+                                                  tooltip: 'Menu catatan',
+                                                  onSelected: (action) {
+                                                    if (action == 'private') {
+                                                      _moveNoteToPrivate(note);
+                                                    }
+                                                  },
+                                                  itemBuilder: (context) =>
+                                                      const [
+                                                        PopupMenuItem(
+                                                          value: 'private',
+                                                          child: Text(
+                                                            'Pindahkan ke Privat',
+                                                          ),
+                                                        ),
+                                                      ],
+                                                  child: Icon(
+                                                    Icons.more_vert,
+                                                    size: 20,
+                                                    color: noteForeground
+                                                        .withValues(alpha: 0.7),
+                                                  ),
                                                 ),
                                               ],
                                             ),
@@ -867,6 +1068,29 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                   ),
                                                 ),
                                               ),
+                                              PopupMenuButton<String>(
+                                                tooltip: 'Menu catatan',
+                                                onSelected: (action) {
+                                                  if (action == 'private') {
+                                                    _moveNoteToPrivate(note);
+                                                  }
+                                                },
+                                                itemBuilder: (context) =>
+                                                    const [
+                                                      PopupMenuItem(
+                                                        value: 'private',
+                                                        child: Text(
+                                                          'Pindahkan ke Privat',
+                                                        ),
+                                                      ),
+                                                    ],
+                                                child: Icon(
+                                                  Icons.more_vert,
+                                                  size: 20,
+                                                  color: noteForeground
+                                                      .withValues(alpha: 0.7),
+                                                ),
+                                              ),
                                             ],
                                           ),
                                           const SizedBox(height: 10),
@@ -970,9 +1194,11 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                         isPinned: false,
                         backgroundImageBytes: result.backgroundImageBytes,
                         appearanceMode: result.appearanceMode,
+                        isPrivate: result.isPrivate,
                       ),
                     );
                   });
+                  await _saveNotes();
                 },
               ),
             ),
@@ -985,6 +1211,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
 /// Item pustaka dalam memori, termasuk pengaturan tampilan per catatan.
 class NoteItem {
+  final String id;
   final String title;
   final String content;
   final List<String> tags;
@@ -993,6 +1220,7 @@ class NoteItem {
   final bool isPinned;
   final Uint8List? backgroundImageBytes;
   final ThemeMode appearanceMode;
+  final bool isPrivate;
 
   NoteItem({
     required this.title,
@@ -1001,9 +1229,106 @@ class NoteItem {
     required this.timeAgo,
     required this.dotColor,
     required this.isPinned,
+    String? id,
     this.backgroundImageBytes,
     this.appearanceMode = ThemeMode.system,
+    this.isPrivate = false,
+  }) : id = id ?? '${DateTime.now().microsecondsSinceEpoch}_${title.hashCode}';
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'content': content,
+    'tags': tags,
+    'timeAgo': timeAgo,
+    'dotColor': dotColor.toARGB32(),
+    'isPinned': isPinned,
+    'background': backgroundImageBytes == null
+        ? null
+        : base64Encode(backgroundImageBytes!),
+    'appearanceMode': appearanceMode.name,
+    'isPrivate': isPrivate,
+  };
+
+  factory NoteItem.fromJson(Map<String, dynamic> json) => NoteItem(
+    id: json['id'] as String?,
+    title: json['title'] as String? ?? '',
+    content: json['content'] as String? ?? '',
+    tags: (json['tags'] as List<dynamic>? ?? const []).cast<String>(),
+    timeAgo: json['timeAgo'] as String? ?? 'Baru saja',
+    dotColor: Color(json['dotColor'] as int? ?? 0xFFC9A882),
+    isPinned: json['isPinned'] as bool? ?? false,
+    backgroundImageBytes: json['background'] == null
+        ? null
+        : base64Decode(json['background'] as String),
+    appearanceMode: ThemeMode.values.firstWhere(
+      (mode) => mode.name == json['appearanceMode'],
+      orElse: () => ThemeMode.system,
+    ),
+    isPrivate: json['isPrivate'] as bool? ?? false,
+  );
+}
+
+class _PrivateNotesScreen extends StatefulWidget {
+  const _PrivateNotesScreen({
+    required this.notes,
+    required this.onOpen,
+    required this.onChangePin,
   });
+  final List<NoteItem> Function() notes;
+  final Future<void> Function(NoteItem) onOpen;
+  final Future<void> Function(BuildContext) onChangePin;
+
+  @override
+  State<_PrivateNotesScreen> createState() => _PrivateNotesScreenState();
+}
+
+class _PrivateNotesScreenState extends State<_PrivateNotesScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final notes = widget.notes();
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Catatan Privat'),
+        actions: [
+          IconButton(
+            tooltip: 'Ubah PIN',
+            icon: const Icon(Icons.key),
+            onPressed: () => widget.onChangePin(context),
+          ),
+        ],
+      ),
+      body: notes.isEmpty
+          ? const Center(
+              child: Text(
+                'Belum ada catatan privat. Pindahkan catatan melalui menu editor.',
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: notes.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final note = notes[index];
+                return Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.lock_outline),
+                    title: Text(note.title),
+                    subtitle: Text(
+                      note.content,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () async {
+                      await widget.onOpen(note);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                );
+              },
+            ),
+    );
+  }
 }
 
 class _StarDustPainter extends CustomPainter {
