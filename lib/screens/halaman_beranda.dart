@@ -13,6 +13,7 @@ import '../controllers/pin_controller.dart';
 import '../widgets/theme_picker_sheet.dart'; // ini manggel mekanisme latar belkang tema
 import '../widgets/pin_entry_dialog.dart';
 import 'halaman_editor_catatan.dart';
+import 'halaman_arsip.dart';
 
 class HalamanBerandaScreen extends StatefulWidget {
   const HalamanBerandaScreen({super.key});
@@ -64,7 +65,9 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
   List<NoteItem> get _filteredNotes {
     final query = _searchQuery.trim().toLowerCase();
-    final publicNotes = _notes.where((note) => !note.isPrivate);
+    final publicNotes = _notes.where(
+      (note) => !note.isPrivate && !note.isArchived,
+      );
     if (query.isEmpty) return publicNotes.toList();
     return publicNotes
         .where(
@@ -381,6 +384,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
         appearanceMode: result.appearanceMode,
         id: note.id,
         isPrivate: result.isPrivate,
+        isArchived: note.isArchived,
       );
     });
     await _saveNotes();
@@ -410,11 +414,67 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
         backgroundImageBytes: note.backgroundImageBytes,
         appearanceMode: note.appearanceMode,
         isPrivate: true,
+        isArchived: note.isArchived,
       );
     });
     await _saveNotes();
     if (mounted) _showMessage('Catatan berhasil dipindahkan ke Privat.');
   }
+
+    Future<void> _setArchived(NoteItem note, bool archived) async {
+    final index = _notes.indexWhere((item) => item.id == note.id);
+    if (index == -1) return;
+    setState(() => _notes[index] = note.withArchived(archived));
+    await _saveNotes();
+    if (mounted) {
+      _showMessage(
+        archived
+            ? 'Catatan dipindahkan ke Arsip.'
+            : 'Catatan dikembalikan ke Beranda.',
+      );
+    }
+  }
+
+
+    Future<void> _deleteNote(NoteItem note) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus catatan?'),
+        content: Text('"${note.title}" akan dihapus permanen.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() => _notes.removeWhere((item) => item.id == note.id));
+    await _saveNotes();
+    if (mounted) _showMessage('Catatan dihapus.');
+  }
+
+
+    Future<void> _openArchive() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => HalamanArsipScreen(
+          notes: () => _notes.where((n) => n.isArchived).toList(),
+          onOpen: _openNote,
+          onRestore: (note) => _setArchived(note, false),
+          onDelete: _deleteNote,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
 
   bool _isDarkForNote(NoteItem note, BuildContext context) {
     if (note.appearanceMode == ThemeMode.dark) return true;
@@ -470,7 +530,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
       Icons.lock_outline,
       Icons.search,
       Icons.visibility_outlined,
-      Icons.folder_outlined,
+      Icons.archive_outlined,
     ];
 
     return PopScope(
@@ -623,6 +683,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                       }
                                       if (index == 2) {
                                         setState(() => _isSearching = true);
+                                        return;
+                                      }
+                                      if (index == 4) {
+                                        _openArchive();
                                         return;
                                       }
 
@@ -894,20 +958,37 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                 ],
                                                 PopupMenuButton<String>(
                                                   tooltip: 'Menu catatan',
-                                                  onSelected: (action) {
-                                                    if (action == 'private') {
-                                                      _moveNoteToPrivate(note);
-                                                    }
-                                                  },
-                                                  itemBuilder: (context) =>
-                                                      const [
-                                                        PopupMenuItem(
-                                                          value: 'private',
-                                                          child: Text(
-                                                            'Pindahkan ke Privat',
-                                                          ),
-                                                        ),
-                                                      ],
+                                                onSelected: (action) {
+                                                if (action == 'private') _moveNoteToPrivate(note);
+                                                if (action == 'archive') _setArchived(note, true);
+                                                if (action == 'delete') _deleteNote(note);
+                                              },
+                                              itemBuilder: (context) => const [
+                                                PopupMenuItem(
+                                                  value: 'private',
+                                                  child: Text('Pindahkan ke Privat'),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'archive',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(Icons.archive_outlined, size: 20),
+                                                      SizedBox(width: 12),
+                                                      Text('Arsipkan'),
+                                                    ],
+                                                  ),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'delete',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(Icons.delete_outline, size: 20),
+                                                      SizedBox(width: 12),
+                                                      Text('Hapus'),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
                                                   child: Icon(
                                                     Icons.more_vert,
                                                     size: 20,
@@ -1070,20 +1151,37 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                               ),
                                               PopupMenuButton<String>(
                                                 tooltip: 'Menu catatan',
-                                                onSelected: (action) {
-                                                  if (action == 'private') {
-                                                    _moveNoteToPrivate(note);
-                                                  }
-                                                },
-                                                itemBuilder: (context) =>
-                                                    const [
-                                                      PopupMenuItem(
-                                                        value: 'private',
-                                                        child: Text(
-                                                          'Pindahkan ke Privat',
-                                                        ),
-                                                      ),
+                                              onSelected: (action) {
+                                                if (action == 'private') _moveNoteToPrivate(note);
+                                                if (action == 'archive') _setArchived(note, true);
+                                                if (action == 'delete') _deleteNote(note);
+                                              },
+                                              itemBuilder: (context) => const [
+                                                PopupMenuItem(
+                                                  value: 'private',
+                                                  child: Text('Pindahkan ke Privat'),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'archive',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(Icons.archive_outlined, size: 20),
+                                                      SizedBox(width: 12),
+                                                      Text('Arsipkan'),
                                                     ],
+                                                  ),
+                                                ),
+                                                PopupMenuItem(
+                                                  value: 'delete',
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(Icons.delete_outline, size: 20),
+                                                      SizedBox(width: 12),
+                                                      Text('Hapus'),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
                                                 child: Icon(
                                                   Icons.more_vert,
                                                   size: 20,
@@ -1221,6 +1319,7 @@ class NoteItem {
   final Uint8List? backgroundImageBytes;
   final ThemeMode appearanceMode;
   final bool isPrivate;
+  final bool isArchived;
 
   NoteItem({
     required this.title,
@@ -1233,7 +1332,23 @@ class NoteItem {
     this.backgroundImageBytes,
     this.appearanceMode = ThemeMode.system,
     this.isPrivate = false,
+    this.isArchived = false,
   }) : id = id ?? '${DateTime.now().microsecondsSinceEpoch}_${title.hashCode}';
+
+    NoteItem withArchived(bool value) => NoteItem(
+    id: id,
+    title: title,
+    content: content,
+    tags: tags,
+    timeAgo: 'Just now',
+    dotColor: dotColor,
+    isPinned: isPinned,
+    backgroundImageBytes: backgroundImageBytes,
+    appearanceMode: appearanceMode,
+    isPrivate: isPrivate,
+    isArchived: value,
+  );
+
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -1248,6 +1363,7 @@ class NoteItem {
         : base64Encode(backgroundImageBytes!),
     'appearanceMode': appearanceMode.name,
     'isPrivate': isPrivate,
+    'isArchived': isArchived,
   };
 
   factory NoteItem.fromJson(Map<String, dynamic> json) => NoteItem(
@@ -1266,6 +1382,7 @@ class NoteItem {
       orElse: () => ThemeMode.system,
     ),
     isPrivate: json['isPrivate'] as bool? ?? false,
+    isArchived: json['isArchived'] as bool? ?? false,
   );
 }
 
