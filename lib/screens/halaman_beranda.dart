@@ -964,10 +964,16 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                 if (action == 'delete') _deleteNote(note);
                                               },
                                               itemBuilder: (context) => const [
-                                                PopupMenuItem(
-                                                  value: 'private',
-                                                  child: Text('Pindahkan ke Privat'),
-                                                ),
+                                                  PopupMenuItem(
+                                                    value: 'private',
+                                                    child: Row(
+                                                      children: [
+                                                        Icon(Icons.lock_outline, size: 20),
+                                                        SizedBox(width: 12),
+                                                        Text('Pindahkan ke Privat'),
+                                                      ],
+                                                    ),
+                                                  ),
                                                 PopupMenuItem(
                                                   value: 'archive',
                                                   child: Row(
@@ -1157,10 +1163,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                 if (action == 'delete') _deleteNote(note);
                                               },
                                               itemBuilder: (context) => const [
-                                                PopupMenuItem(
-                                                  value: 'private',
-                                                  child: Text('Pindahkan ke Privat'),
-                                                ),
+                                                
                                                 PopupMenuItem(
                                                   value: 'archive',
                                                   child: Row(
