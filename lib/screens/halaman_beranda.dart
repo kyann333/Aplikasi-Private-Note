@@ -14,6 +14,7 @@ import '../widgets/theme_picker_sheet.dart'; // ini manggel mekanisme latar belk
 import '../widgets/pin_entry_dialog.dart';
 import 'halaman_editor_catatan.dart';
 import 'halaman_arsip.dart';
+import '../utils/bagikan_catatan.dart';
 
 class HalamanBerandaScreen extends StatefulWidget {
   const HalamanBerandaScreen({super.key});
@@ -962,6 +963,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                 if (action == 'private') _moveNoteToPrivate(note);
                                                 if (action == 'archive') _setArchived(note, true);
                                                 if (action == 'delete') _deleteNote(note);
+                                                if (action == 'share') bagikanCatatan(this.context, judul: note.title, isi: note.content);
                                               },
                                               itemBuilder: (context) => const [
                                                 PopupMenuItem(
@@ -979,12 +981,12 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                   ),
                                                 ),
                                                 PopupMenuItem(
-                                                  value: 'delete',
+                                                  value: 'share',
                                                   child: Row(
                                                     children: [
-                                                      Icon(Icons.delete_outline, size: 20),
+                                                      Icon(Icons.share_outlined, size: 20),
                                                       SizedBox(width: 12),
-                                                      Text('Hapus'),
+                                                      Text('Bagikan'),
                                                     ],
                                                   ),
                                                 ),
@@ -1155,6 +1157,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                 if (action == 'private') _moveNoteToPrivate(note);
                                                 if (action == 'archive') _setArchived(note, true);
                                                 if (action == 'delete') _deleteNote(note);
+                                                if (action == 'share') bagikanCatatan(this.context, judul: note.title, isi: note.content);
                                               },
                                               itemBuilder: (context) => const [
                                                 PopupMenuItem(
@@ -1172,12 +1175,12 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                   ),
                                                 ),
                                                 PopupMenuItem(
-                                                  value: 'delete',
+                                                  value: 'share',
                                                   child: Row(
                                                     children: [
-                                                      Icon(Icons.delete_outline, size: 20),
+                                                      Icon(Icons.share_outlined, size: 20),
                                                       SizedBox(width: 12),
-                                                      Text('Hapus'),
+                                                      Text('Bagikan'),
                                                     ],
                                                   ),
                                                 ),

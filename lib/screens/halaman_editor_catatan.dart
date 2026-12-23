@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
+import '../utils/bagikan_catatan.dart';
 import '../controllers/theme_controller.dart';
 
 class HalamanEditorScreen extends StatefulWidget {
@@ -505,13 +505,19 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                                   } else if (action ==
                                       _EditorMenuAction.removeBackground) {
                                     _backgroundImageBytes.value = null;
-                                  } else if (action ==
-                                      _EditorMenuAction.togglePrivate) {
-                                    setState(() => _isPrivate = !_isPrivate);
-                                  } else {
-                                    setState(() {
-                                      _isSaved = true;
-                                    });
+                                } else if (action ==
+                                    _EditorMenuAction.togglePrivate) {
+                                  setState(() => _isPrivate = !_isPrivate);
+                                } else if (action == _EditorMenuAction.share) {
+                                  await bagikanCatatan(
+                                    context,
+                                    judul: _titleController.text,
+                                    isi: _contentController.text,
+                                  );
+                                } else {
+                                  setState(() {
+                                    _isSaved = true;
+                                  });
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
                                         content: Text(
@@ -623,18 +629,22 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                                         ),
                                       ),
                                     const PopupMenuItem(
+                                      value: _EditorMenuAction.share,
+                                      child: Row(
+                                        children: [
+                                          Icon(Icons.share_outlined),
+                                          SizedBox(width: 12),
+                                          Text('Bagikan'),
+                                        ],
+                                      ),
+                                    ),
+                                    const PopupMenuItem(
                                       value: _EditorMenuAction.markSaved,
                                       child: Row(
                                         children: [
                                           Icon(Icons.cloud_done_outlined),
                                           SizedBox(width: 12),
-                                          Expanded(
-                                            child: Text(
-                                              'Tandai tersimpan',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
+                                          Text('Tandai tersimpan'),
                                         ],
                                       ),
                                     ),
@@ -642,7 +652,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
                                 },
                               ),
                             ],
-                          ),
+                          )
                         ),
 
                         // 2. Konten Utama (Judul, Folder Selector, Isi Catatan)
@@ -1048,6 +1058,7 @@ enum _EditorMenuAction {
   removeBackground,
   togglePrivate,
   markSaved,
+  share,
 }
 
 /// Nilai yang dikembalikan ke pustaka saat rute editor ditutup.
