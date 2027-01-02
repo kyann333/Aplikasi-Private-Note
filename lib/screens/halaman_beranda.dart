@@ -144,20 +144,38 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     note.tags.any((tag) => tag.trim().toLowerCase() == 'pinned');
 
   static final RegExp _alignTagPattern = RegExp(
-    r'^\[\[align:\w+\]\]',
+    r'\[\[\s*align\s*:\s*\w+\s*\]\]|\[\s*align\s*:\s*\w+\s*\]',
+    caseSensitive: false,
     multiLine: true,
   );
   static final RegExp _imageTagPattern = RegExp(
-    r'^\s*\[\[img:\d+\]\]\s*$',
+    r'^\s*\[\[?\s*img\s*:\s*\d+\s*\]\]?\s*$',
+    caseSensitive: false,
     multiLine: true,
   );
 
-  static String _formatNotePreview(String raw) {
-    final withoutAlign = raw.replaceAll(_alignTagPattern, '');
-    final withoutImages = withoutAlign.replaceAll(_imageTagPattern, '');
-    return withoutImages
-        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-        .trim();
+  static String _formatNotePreview(
+    String raw, {
+    int maxLines = 4,
+    int maxChars = 180,
+  }) {
+    final cleaned = raw
+        .replaceAll(_alignTagPattern, '')
+        .replaceAll(_imageTagPattern, '')
+        .replaceAll(RegExp(r'\r\n?'), '\n');
+
+    final lines = cleaned
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .take(maxLines)
+        .toList();
+
+    var preview = lines.join(' · ');
+    if (preview.length > maxChars) {
+      preview = '${preview.substring(0, maxChars).trimRight()}…';
+    }
+    return preview;
   }
 
   @override
@@ -1425,7 +1443,13 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                             ),
                                             const SizedBox(height: 14),
                                             Text(
-                                              _formatNotePreview(note.content),
+                                              _formatNotePreview(
+                                                note.content,
+                                                maxLines: 4,
+                                                maxChars: 180,
+                                              ),
+                                              maxLines: 4,
+                                              overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 15.5,
                                                 height: 1.45,
@@ -1668,8 +1692,12 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                           const SizedBox(height: 10),
                                           Expanded(
                                             child: Text(
-                                              _formatNotePreview(note.content),
-                                              maxLines: 4,
+                                              _formatNotePreview(
+                                                note.content,
+                                                maxLines: 3,
+                                                maxChars: 110,
+                                              ),
+                                              maxLines: 3,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 13.5,
@@ -1919,7 +1947,11 @@ class _PrivateNotesScreenState extends State<_PrivateNotesScreen> {
                     leading: const Icon(Icons.lock_outline),
                     title: Text(note.title),
                     subtitle: Text(
-                    _HalamanBerandaScreenState._formatNotePreview(note.content),
+                      _HalamanBerandaScreenState._formatNotePreview(
+                        note.content,
+                        maxLines: 2,
+                        maxChars: 90,
+                      ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),

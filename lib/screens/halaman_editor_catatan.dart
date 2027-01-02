@@ -642,6 +642,7 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
   }
 
   bool _isUpdatingBlocks = false;
+  static const TextAlign _defaultAlignAfterEnter = TextAlign.start;
 
   void _handleBlockTextChange(_EditorBlock block) {
     if (_isUpdatingBlocks) return;
@@ -650,55 +651,79 @@ class _HalamanEditorScreenState extends State<HalamanEditorScreen> {
 
     final text = block.controller.text;
 
-        // Enter di bullet/checklist -> jika kosong, keluar ke blok text; jika berisi, lanjutkan item baru
-        if ((block.type == _EditorBlockType.bullet || block.type == _EditorBlockType.checklist) &&
-            text.contains('\n')) {
-          if (text.trim().isEmpty) {
-            _isUpdatingBlocks = true;
-            final textBlock = _createBlock(_EditorBlockType.text, align: block.align);
-            block.controller.dispose();
-            block.focusNode.dispose();
-            block.keyFocusNode.dispose();
-            _blocks[idx] = textBlock;
-            _isUpdatingBlocks = false;
+    if (text.contains('\n')) {
+      // Enter di bullet/checklist kosong -> keluar ke blok text.
+      if ((block.type == _EditorBlockType.bullet ||
+              block.type == _EditorBlockType.checklist) &&
+          text.trim().isEmpty) {
+        _isUpdatingBlocks = true;
+        final textBlock = _createBlock(
+          _EditorBlockType.text,
+          align: _defaultAlignAfterEnter,
+        );
+        block.controller.dispose();
+        block.focusNode.dispose();
+        block.keyFocusNode.dispose();
+        _blocks[idx] = textBlock;
+        _isUpdatingBlocks = false;
 
-            setState(() {
-              _activeBlockIndex = idx;
-              _isBulletMode = false;
-              _isChecklistMode = false;
-              _isSaved = false;
-            });
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) textBlock.focusNode.requestFocus();
-            });
-            _syncControllerFromBlocks();
-            _onTextChanged();
-            return;
-          }
+        setState(() {
+          _activeBlockIndex = idx;
+          _textAlign = textBlock.align;
+          _isBulletMode = false;
+          _isChecklistMode = false;
+          _isSaved = false;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) textBlock.focusNode.requestFocus();
+        });
+        _syncControllerFromBlocks();
+        _onTextChanged();
+        return;
+      }
 
-          final parts = text.split('\n');
-          final before = parts.first;
-          final after = parts.sublist(1).join('\n');
+      final parts = text.split('\n');
+      final before = parts.first;
+      final afterLines = parts.sublist(1);
 
       _isUpdatingBlocks = true;
       block.controller.value = TextEditingValue(
         text: before,
         selection: TextSelection.collapsed(offset: before.length),
       );
-      final nextBlock = _createBlock(
-        block.type,
-        text: after,
-        align: block.align,
-      );
-      _blocks.insert(idx + 1, nextBlock);
+
+      final nextType = block.type == _EditorBlockType.text
+          ? _EditorBlockType.text
+          : block.type;
+      final nextAlign = block.type == _EditorBlockType.text
+          ? _defaultAlignAfterEnter
+          : block.align;
+
+      final insertedBlocks = <_EditorBlock>[];
+      for (final line in afterLines) {
+        insertedBlocks.add(
+          _createBlock(
+            nextType,
+            text: line,
+            align: nextAlign,
+          ),
+        );
+      }
+      _blocks.insertAll(idx + 1, insertedBlocks);
       _isUpdatingBlocks = false;
 
+      final focusBlock = insertedBlocks.first;
+      final focusIdx = idx + 1;
+
       setState(() {
-        _activeBlockIndex = idx + 1;
+        _activeBlockIndex = focusIdx;
+        _textAlign = focusBlock.align;
+        _isBulletMode = focusBlock.type == _EditorBlockType.bullet;
+        _isChecklistMode = focusBlock.type == _EditorBlockType.checklist;
         _isSaved = false;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) nextBlock.focusNode.requestFocus();
+        if (mounted) focusBlock.focusNode.requestFocus();
       });
       _syncControllerFromBlocks();
       _onTextChanged();
