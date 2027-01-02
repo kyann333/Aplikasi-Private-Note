@@ -36,6 +36,26 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   bool _speechErrorShown = false;
   static const _notesStorageKey = 'private_note_items_v1';
 
+  // folder (start)
+  static const _foldersStorageKey = 'private_note_folders_v1';
+  static const _defaultFolders = ['Research', 'Personal', 'Work'];
+
+  String? _selectedFolderFilter; // null ->  menampilkan semua folder
+  List<String> _customFolders = [];
+
+  static const _hiddenFoldersStorageKey = 'private_note_hidden_folders_v1';
+  List<String> _hiddenDefaultFolders = [];
+  // folder (end)
+
+  static const _customTagsStorageKey = 'private_note_custom_tags_v1';
+  static const _hiddenTagsStorageKey = 'private_note_hidden_tags_v1';
+  static const _presetTags = {'Pinned', 'Draft', 'Architecture', 'Todo'};
+  String? _selectedTagFilter;
+  List<String> _customTags = [];
+  List<String> _hiddenTags = [];
+
+  bool _isPinnedTag(String tag) => tag.trim().toLowerCase() == 'pinned';
+
   final List<NoteItem> _notes = [
     NoteItem(
       title: 'judul note 1',
@@ -63,19 +83,81 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     ),
   ];
 
+    static const _knownTags = {'Pinned', 'Draft', 'Architecture', 'Todo'};
+
+  List<String> get _availableFolders {
+    final hiddenLower = _hiddenDefaultFolders.map((e) => e.toLowerCase()).toSet();
+    final customTagLower = _customTags.map((e) => e.toLowerCase()).toSet();
+    final set = <String>{
+      for (final f in _defaultFolders)
+        if (!hiddenLower.contains(f.toLowerCase())) f,
+      ..._customFolders,
+      for (final note in _notes)
+        for (final t in note.tags)
+          if (t.toLowerCase() != 'pinned' &&
+              !_knownTags.any((k) => k.toLowerCase() == t.toLowerCase()) &&
+              !customTagLower.contains(t.toLowerCase()) &&
+              !hiddenLower.contains(t.toLowerCase()))
+            t,
+    };
+    return set.toList()..sort();
+  }
+
+
   List<NoteItem> get _filteredNotes {
     final query = _searchQuery.trim().toLowerCase();
     final publicNotes = _notes.where(
       (note) => !note.isPrivate && !note.isArchived,
-      );
-    if (query.isEmpty) return publicNotes.toList();
-    return publicNotes
-        .where(
-          (note) =>
-              note.title.toLowerCase().contains(query) ||
-              note.content.toLowerCase().contains(query),
-        )
-        .toList();
+    );
+
+    final list = publicNotes.where((note) {
+      final matchesFolder =
+          _selectedFolderFilter == null ||
+          note.tags.any(
+            (tag) => tag.toLowerCase() == _selectedFolderFilter!.toLowerCase(),
+          );
+      if (!matchesFolder) return false;
+
+      final matchesTag =
+          _selectedTagFilter == null ||
+          note.tags.any(
+            (tag) => tag.toLowerCase() == _selectedTagFilter!.toLowerCase(),
+          );
+      if (!matchesTag) return false;
+
+      if (query.isEmpty) return true;
+      return note.title.toLowerCase().contains(query) ||
+          note.content.toLowerCase().contains(query);
+    }).toList();
+
+    list.sort((a, b) {
+      final aPinned = _hasPinnedTag(a);
+      final bPinned = _hasPinnedTag(b);
+      if (aPinned == bPinned) return 0;
+      return aPinned ? -1 : 1;
+    });
+    return list;
+  }
+
+  bool _hasPinnedTag(NoteItem note) =>
+    note.isPinned ||
+    note.tags.any((tag) => tag.trim().toLowerCase() == 'pinned');
+
+  static final RegExp _alignTagPattern = RegExp(
+    r'^\[\[align:\w+\]\]',
+    multiLine: true,
+  );
+  static final RegExp _imageTagPattern = RegExp(
+    r'^\s*\[\[img:\d+\]\]\s*$',
+    multiLine: true,
+  );
+
+  static String _formatNotePreview(String raw) {
+    final withoutAlign = raw.replaceAll(_alignTagPattern, '');
+    final withoutImages = withoutAlign.replaceAll(_imageTagPattern, '');
+    return withoutImages
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
   }
 
   @override
@@ -90,6 +172,8 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
   void initState() {
     super.initState();
     _loadNotes();
+    _loadFolders();
+    _loadCustomTags();
   }
 
   Future<void> _loadNotes() async {
@@ -123,6 +207,79 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
       jsonEncode(_notes.map((note) => note.toJson()).toList()),
     );
   }
+
+  Future<void> _loadFolders() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_foldersStorageKey) ?? const [];
+    final hidden = prefs.getStringList(_hiddenFoldersStorageKey) ?? const [];
+    if (!mounted) return;
+    setState(() {
+      _customFolders = saved.where((e) => e.trim().isNotEmpty).toList();
+      _hiddenDefaultFolders = hidden.where((e) => e.trim().isNotEmpty).toList();
+    });
+  }
+
+  Future<void> _addFolderCategory(String rawName) async {
+    final name = rawName.trim();
+    if (name.isEmpty) return;
+
+    final exists = _availableFolders.any(
+      (f) => f.toLowerCase() == name.toLowerCase(),
+    );
+    if (!exists) {
+      final prefs = await SharedPreferences.getInstance();
+      setState(() {
+        _customFolders.add(name);
+        _selectedFolderFilter = name; // langsung aktifkan filter ke folder baru
+      });
+      await prefs.setStringList(_foldersStorageKey, _customFolders);
+    } else {
+      setState(() => _selectedFolderFilter = name);
+    }
+  }
+  bool _isDefaultFolder(String folder) => _defaultFolders.any(
+    (f) => f.toLowerCase() == folder.toLowerCase(),
+  );
+
+  Future<void> _deleteFolderCategory(String folder) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hapus kategori folder?'),
+        content: Text(
+          'Folder "$folder" akan dihapus dari daftar. Catatan yang ada tetap tersimpan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _customFolders.removeWhere((f) => f.toLowerCase() == folder.toLowerCase());
+      if (_isDefaultFolder(folder) &&
+          !_hiddenDefaultFolders.any((f) => f.toLowerCase() == folder.toLowerCase())) {
+        _hiddenDefaultFolders.add(folder);
+      }
+      if (_selectedFolderFilter?.toLowerCase() == folder.toLowerCase()) {
+        _selectedFolderFilter = null;
+      }
+    });
+    await prefs.setStringList(_foldersStorageKey, _customFolders);
+    await prefs.setStringList(_hiddenFoldersStorageKey, _hiddenDefaultFolders);
+    if (mounted) _showMessage('Folder "$folder" dihapus.');
+  }
+
+
 
   Future<bool> _managePin([BuildContext? feedbackContext]) async {
     final messenger = ScaffoldMessenger.of(feedbackContext ?? context);
@@ -355,6 +512,11 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
 
   Future<void> _openNote(NoteItem note) async {
     // Isi editor dari catatan ini, lalu terapkan hasilnya ke daftar.
+    final currentFolder = note.tags.isNotEmpty ? note.tags.first : 'Private';
+    final initialTags = note.tags
+        .skip(note.tags.isNotEmpty ? 1 : 0)
+        .where((t) => t.toLowerCase() != currentFolder.toLowerCase())
+        .toList();
     final result = await Navigator.push<NoteEditorResult>(
       context,
       MaterialPageRoute(
@@ -362,10 +524,12 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
           isEditing: true,
           initialTitle: note.title,
           initialContent: note.content,
-          initialFolder: note.tags.isNotEmpty ? note.tags.first : 'Private',
+          initialFolder: currentFolder,
+          initialTags: initialTags,
           initialBackgroundImageBytes: note.backgroundImageBytes,
           initialAppearanceMode: note.appearanceMode,
           initialIsPrivate: note.isPrivate,
+          initialInlineImages: note.inlineImages,
         ),
       ),
     );
@@ -373,21 +537,28 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
     final index = _notes.indexOf(note);
     if (index == -1) return;
     setState(() {
+      final mergedTags = [
+        result.folder,
+        ...result.tags.where((t) => t.toLowerCase() != result.folder.toLowerCase()),
+      ];
+      final hasPinned = mergedTags.any((t) => t.trim().toLowerCase() == 'pinned');
       _notes[index] = NoteItem(
         title: result.title,
         content: result.content,
-        tags: [result.folder, ...note.tags.skip(1)],
+        tags: mergedTags,
         timeAgo: 'Just now',
         dotColor: note.dotColor,
-        isPinned: note.isPinned,
+        isPinned: hasPinned,
         backgroundImageBytes: result.backgroundImageBytes,
         appearanceMode: result.appearanceMode,
         id: note.id,
         isPrivate: result.isPrivate,
         isArchived: note.isArchived,
+        inlineImages: result.inlineImages,
       );
     });
     await _saveNotes();
+    await _loadCustomTags();
   }
 
   Future<void> _moveNoteToPrivate(NoteItem note) async {
@@ -415,6 +586,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
         appearanceMode: note.appearanceMode,
         isPrivate: true,
         isArchived: note.isArchived,
+        inlineImages: note.inlineImages,
       );
     });
     await _saveNotes();
@@ -512,6 +684,216 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
         color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.2),
       ),
     );
+  }
+
+  Future<void> _openFolderFilterSheet() async {
+    final newFolderController = TextEditingController();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final folders = _availableFolders;
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Filter berdasarkan Folder',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.create_new_folder_outlined),
+                          label: const Text('Tambah'),
+                          onPressed: () async {
+                            final created = await showDialog<String>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: const Text('Kategori folder baru'),
+                                content: TextField(
+                                  controller: newFolderController,
+                                  autofocus: true,
+                                  decoration: const InputDecoration(
+                                    hintText: 'Contoh: Kuliah, Skripsi',
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(dialogContext),
+                                    child: const Text('Batal'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(
+                                      dialogContext,
+                                      newFolderController.text,
+                                    ),
+                                    child: const Text('Simpan'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (created != null && created.trim().isNotEmpty) {
+                              await _addFolderCategory(created);
+                              setSheetState(() {});
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      leading: const Icon(Icons.layers_clear_outlined),
+                      title: const Text('Semua Folder'),
+                      trailing: _selectedFolderFilter == null
+                          ? const Icon(Icons.check)
+                          : null,
+                      onTap: () {
+                        setState(() => _selectedFolderFilter = null);
+                        Navigator.pop(sheetContext);
+                      },
+                    ),
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: folders.length,
+                        itemBuilder: (context, i) {
+                          final folder = folders[i];
+                          final selected = _selectedFolderFilter == folder;
+                          final isCustom = !_isDefaultFolder(folder);
+                          return ListTile(
+                            leading: const Icon(Icons.folder_outlined),
+                            title: Text(folder),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (selected) const Icon(Icons.check),
+                                IconButton(
+                                  tooltip: 'Hapus folder',
+                                  icon: const Icon(Icons.delete_outline, size: 20),
+                                  onPressed: () async {
+                                    await _deleteFolderCategory(folder);
+                                    setSheetState(() {});
+                                  },
+                                ),
+                              ],
+                            ),
+                            onTap: () {
+                              setState(() => _selectedFolderFilter = folder);
+                              Navigator.pop(sheetContext);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    newFolderController.dispose();
+  }
+
+  Future<void> _loadCustomTags() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_customTagsStorageKey) ?? const [];
+    final hidden = prefs.getStringList(_hiddenTagsStorageKey) ?? const [];
+    if (!mounted) return;
+    setState(() {
+      _hiddenTags = hidden
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty && e != 'pinned')
+          .toList();
+      _customTags = saved
+          .map((e) => e.trim())
+          .where(
+            (e) =>
+                e.isNotEmpty &&
+                !_isPinnedTag(e) &&
+                !_hiddenTags.contains(e.toLowerCase()),
+          )
+          .toList();
+    });
+  }
+
+
+  Future<void> _deleteCustomTag(String tag) async {
+    if (_isPinnedTag(tag)) return;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hapus tag?'),
+        content: Text(
+          'Tag "$tag" akan dihapus dari daftar tag kustom dan dilepas dari catatan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    final lower = tag.toLowerCase();
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _customTags.removeWhere((t) => t.toLowerCase() == lower);
+      if (_presetTags.any((p) => p.toLowerCase() == lower) &&
+          !_hiddenTags.contains(lower)) {
+        _hiddenTags.add(lower);
+      }
+      for (int i = 0; i < _notes.length; i++) {
+        final note = _notes[i];
+        final updatedTags = note.tags
+            .where((t) => t.toLowerCase() != lower)
+            .toList();
+        if (updatedTags.length != note.tags.length) {
+          _notes[i] = NoteItem(
+            id: note.id,
+            title: note.title,
+            content: note.content,
+            tags: updatedTags,
+            timeAgo: note.timeAgo,
+            dotColor: note.dotColor,
+            isPinned: _hasPinnedTag(note),
+            backgroundImageBytes: note.backgroundImageBytes,
+            appearanceMode: note.appearanceMode,
+            isPrivate: note.isPrivate,
+            isArchived: note.isArchived,
+            inlineImages: note.inlineImages,
+          );
+        }
+      }
+      if (_selectedTagFilter?.toLowerCase() == lower) {
+        _selectedTagFilter = null;
+      }
+    });
+    await prefs.setStringList(_customTagsStorageKey, _customTags);
+    await prefs.setStringList(_hiddenTagsStorageKey, _hiddenTags);
+    await _saveNotes();
+    if (mounted) _showMessage('Tag "$tag" dihapus.');
   }
 
   @override
@@ -685,6 +1067,10 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                         setState(() => _isSearching = true);
                                         return;
                                       }
+                                      if (index == 3) {
+                                        _openFolderFilterSheet();
+                                        return;
+                                      }
                                       if (index == 4) {
                                         _openArchive();
                                         return;
@@ -849,6 +1235,45 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                 ),
                               ],
                             ),
+                                                        if (_selectedFolderFilter != null) ...[
+                              const SizedBox(height: 10),
+                              InputChip(
+                                avatar: const Icon(Icons.folder_outlined, size: 16),
+                                label: Text('Folder: $_selectedFolderFilter'),
+                                onDeleted: () =>
+                                    setState(() => _selectedFolderFilter = null),
+                              ),
+                            ],
+                            if (_selectedTagFilter != null) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  InputChip(
+                                    avatar: Icon(
+                                      _isPinnedTag(_selectedTagFilter!)
+                                          ? Icons.push_pin
+                                          : Icons.sell_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text('Tag: $_selectedTagFilter'),
+                                    onDeleted: () => setState(
+                                      () => _selectedTagFilter = null,
+                                    ),
+                                  ),
+                                  if (!_isPinnedTag(_selectedTagFilter!))
+                                    ActionChip(
+                                      avatar: const Icon(
+                                        Icons.delete_outline,
+                                        size: 16,
+                                      ),
+                                      label: const Text('Hapus tag'),
+                                      onPressed: () =>
+                                          _deleteCustomTag(_selectedTagFilter!),
+                                    ),
+                                ],
+                              ),
+                            ],
 
                             const SizedBox(height: 16),
 
@@ -942,27 +1367,27 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                     ),
                                                   ),
                                                 ),
-                                                if (note.isPinned) ...[
+                                                if (_hasPinnedTag(note)) ...[
                                                   Transform.rotate(
                                                     angle: 0.55,
                                                     child: Icon(
                                                       Icons.push_pin,
                                                       size: 17,
-                                                      color: noteForeground
-                                                          .withValues(
-                                                            alpha: 0.65,
-                                                          ),
+                                                      color: const Color(0xFFC9A882),
                                                     ),
                                                   ),
                                                   const SizedBox(width: 12),
                                                 ],
                                                 PopupMenuButton<String>(
                                                   tooltip: 'Menu catatan',
-                                                onSelected: (action) {
-                                                if (action == 'private') _moveNoteToPrivate(note);
-                                                if (action == 'archive') _setArchived(note, true);
-                                                if (action == 'delete') _deleteNote(note);
-                                              },
+                                                  onSelected: (action) {
+                                                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                      if (!mounted) return;
+                                                      if (action == 'private') _moveNoteToPrivate(note);
+                                                      if (action == 'archive') _setArchived(note, true);
+                                                      if (action == 'delete') _deleteNote(note);
+                                                    });
+                                                  },
                                               itemBuilder: (context) => const [
                                                 PopupMenuItem(
                                                   value: 'private',
@@ -1000,7 +1425,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                             ),
                                             const SizedBox(height: 14),
                                             Text(
-                                              note.content,
+                                              _formatNotePreview(note.content),
                                               style: TextStyle(
                                                 fontSize: 15.5,
                                                 height: 1.45,
@@ -1013,51 +1438,86 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                               spacing: 8,
                                               runSpacing: 8,
                                               children: note.tags.map((tag) {
-                                                final isFolderTag =
-                                                    tag == 'Research';
-                                                return Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 12,
-                                                        vertical: 6,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: noteTagSurface,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          12,
+                                                final isFolderTag = _availableFolders
+                                                    .any(
+                                                      (f) =>
+                                                          f.toLowerCase() ==
+                                                          tag.toLowerCase(),
+                                                    );
+                                                final isSelectedChip = isFolderTag
+                                                    ? _selectedFolderFilter
+                                                            ?.toLowerCase() ==
+                                                        tag.toLowerCase()
+                                                    : _selectedTagFilter
+                                                            ?.toLowerCase() ==
+                                                        tag.toLowerCase();
+                                                return GestureDetector(
+                                                  onTap: () {
+                                                    setState(() {
+                                                      if (isFolderTag) {
+                                                        _selectedTagFilter = null;
+                                                        _selectedFolderFilter =
+                                                            isSelectedChip
+                                                                ? null
+                                                                : tag;
+                                                      } else {
+                                                        _selectedFolderFilter =
+                                                            null;
+                                                        _selectedTagFilter =
+                                                            isSelectedChip
+                                                                ? null
+                                                                : tag;
+                                                      }
+                                                    });
+                                                  },
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 12,
+                                                          vertical: 6,
                                                         ),
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      if (isFolderTag) ...[
-                                                        Icon(
-                                                          Icons.folder_outlined,
-                                                          size: 14,
-                                                          color: noteForeground
-                                                              .withValues(
-                                                                alpha: 0.75,
+                                                    decoration: BoxDecoration(
+                                                      color: isSelectedChip
+                                                          ? const Color(0xFFC9A882)
+                                                              .withValues(alpha: 0.28)
+                                                          : noteTagSurface,
+                                                      borderRadius:
+                                                          BorderRadius.circular(12),
+                                                      border: isSelectedChip
+                                                          ? Border.all(
+                                                              color: const Color(
+                                                                0xFFC9A882,
                                                               ),
+                                                            )
+                                                          : null,
+                                                    ),
+                                                    child: Row(
+                                                      mainAxisSize: MainAxisSize.min,
+                                                      children: [
+                                                        Icon(
+                                                          tag.toLowerCase() == 'pinned'
+                                                              ? Icons.push_pin
+                                                              : isFolderTag
+                                                                  ? Icons.folder_outlined
+                                                                  : Icons.sell_outlined,
+                                                          size: 14,
+                                                          color: tag.toLowerCase() == 'pinned'
+                                                              ? const Color(0xFFC9A882)
+                                                              : noteForeground
+                                                                  .withValues(alpha: 0.75),
                                                         ),
-                                                        const SizedBox(
-                                                          width: 6,
+                                                        const SizedBox(width: 6),
+                                                        Text(
+                                                          tag,
+                                                          style: TextStyle(
+                                                            fontSize: 13,
+                                                            fontWeight: FontWeight.w500,
+                                                            color: noteForeground
+                                                                .withValues(alpha: 0.85),
+                                                          ),
                                                         ),
                                                       ],
-                                                      Text(
-                                                        tag,
-                                                        style: TextStyle(
-                                                          fontSize: 13,
-                                                          fontWeight:
-                                                              FontWeight.w500,
-                                                          color: noteForeground
-                                                              .withValues(
-                                                                alpha: 0.85,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ],
+                                                    ),
                                                   ),
                                                 );
                                               }).toList(),
@@ -1149,13 +1609,27 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                                   ),
                                                 ),
                                               ),
+                                              if (_hasPinnedTag(note)) ...[
+                                                Transform.rotate(
+                                                  angle: 0.55,
+                                                  child: const Icon(
+                                                    Icons.push_pin,
+                                                    size: 15,
+                                                    color: Color(0xFFC9A882),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                              ],
                                               PopupMenuButton<String>(
                                                 tooltip: 'Menu catatan',
-                                              onSelected: (action) {
-                                                if (action == 'private') _moveNoteToPrivate(note);
-                                                if (action == 'archive') _setArchived(note, true);
-                                                if (action == 'delete') _deleteNote(note);
-                                              },
+                                                onSelected: (action) {
+                                                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                                                    if (!mounted) return;
+                                                    if (action == 'private') _moveNoteToPrivate(note);
+                                                    if (action == 'archive') _setArchived(note, true);
+                                                    if (action == 'delete') _deleteNote(note);
+                                                  });
+                                                },
                                               itemBuilder: (context) => const [
                                                 PopupMenuItem(
                                                   value: 'private',
@@ -1194,7 +1668,7 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                                           const SizedBox(height: 10),
                                           Expanded(
                                             child: Text(
-                                              note.content,
+                                              _formatNotePreview(note.content),
                                               maxLines: 4,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
@@ -1286,13 +1760,21 @@ class _HalamanBerandaScreenState extends State<HalamanBerandaScreen> {
                       NoteItem(
                         title: result.title,
                         content: result.content,
-                        tags: [result.folder],
+                        tags: [
+                          result.folder,
+                          ...result.tags.where(
+                            (t) => t.toLowerCase() != result.folder.toLowerCase(),
+                          ),
+                        ],
                         timeAgo: 'Just now',
                         dotColor: const Color(0xFFC9A882),
-                        isPinned: false,
+                        isPinned: result.tags.any(
+                          (t) => t.trim().toLowerCase() == 'pinned',
+                        ),
                         backgroundImageBytes: result.backgroundImageBytes,
                         appearanceMode: result.appearanceMode,
                         isPrivate: result.isPrivate,
+                        inlineImages: result.inlineImages,
                       ),
                     );
                   });
@@ -1320,6 +1802,7 @@ class NoteItem {
   final ThemeMode appearanceMode;
   final bool isPrivate;
   final bool isArchived;
+  final List<Uint8List> inlineImages;
 
   NoteItem({
     required this.title,
@@ -1333,6 +1816,7 @@ class NoteItem {
     this.appearanceMode = ThemeMode.system,
     this.isPrivate = false,
     this.isArchived = false,
+    this.inlineImages = const [],
   }) : id = id ?? '${DateTime.now().microsecondsSinceEpoch}_${title.hashCode}';
 
     NoteItem withArchived(bool value) => NoteItem(
@@ -1347,6 +1831,7 @@ class NoteItem {
     appearanceMode: appearanceMode,
     isPrivate: isPrivate,
     isArchived: value,
+    inlineImages: inlineImages,
   );
 
 
@@ -1364,6 +1849,7 @@ class NoteItem {
     'appearanceMode': appearanceMode.name,
     'isPrivate': isPrivate,
     'isArchived': isArchived,
+    'inlineImages': inlineImages.map(base64Encode).toList(),
   };
 
   factory NoteItem.fromJson(Map<String, dynamic> json) => NoteItem(
@@ -1383,6 +1869,7 @@ class NoteItem {
     ),
     isPrivate: json['isPrivate'] as bool? ?? false,
     isArchived: json['isArchived'] as bool? ?? false,
+    inlineImages: (json['inlineImages'] as List<dynamic>? ?? const[]).map((e) => base64Decode( e as String)).toList(),
   );
 }
 
@@ -1432,7 +1919,7 @@ class _PrivateNotesScreenState extends State<_PrivateNotesScreen> {
                     leading: const Icon(Icons.lock_outline),
                     title: Text(note.title),
                     subtitle: Text(
-                      note.content,
+                    _HalamanBerandaScreenState._formatNotePreview(note.content),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
